@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Curate",
+    "description": "Trim or rewrite system prompt sections and disclose program capabilities on demand in the official PTC environment.",
+    "detail": "docs/DETAIL.md"
+  }
+}

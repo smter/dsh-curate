@@ -1,0 +1,35 @@
+{
+  "name": "dsh-curate",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Curate the official PTC system prompt and disclose capabilities on demand for DeepSeek Harness.",
+  "icon": "icon.svg",
+  "exports": {
+    ".": "./index.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "lib",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "docs",
+    "icon.svg",
+    "README.md"
+  ],
+  "engines": {
+    "dsh": ">=0.3.0-alpha.1 <0.3.1",
+    "node": "^22.19.0 || >=24.0.0"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "license": "MIT",
+  "scripts": {
+    "test": "node --test"
+  }
+}
