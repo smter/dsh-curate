@@ -6,6 +6,7 @@ window.__ModuleLoader__.load({
     const NS = 'curate'
     const RPC_PACKAGE = 'dsh-curate'
     const RPC_SERVICE = 'curateRpc'
+    // Mirrors lib/rpc.js; the browser module cannot import Host files.
     const RPC_REMOTE = {
       package: RPC_PACKAGE,
       descriptors: [{
