@@ -14,8 +14,11 @@
  */
 
 import { applyPromptPolicy, normalizePromptPolicy } from './lib/prompt.js'
-import { availabilityOf, normalizePolicy } from './lib/policy.js'
+import { availabilityOf, disclosureOf, normalizePolicy } from './lib/policy.js'
 import { buildCatalog, describeEntry, searchCatalog } from './lib/catalog.js'
+import { isBridgeTool } from './lib/bridge.js'
+import { buildSnapshot, describeSnapshot, hashConfig, isStaleSave } from './lib/snapshot.js'
+import { RPC_PACKAGE, RPC_REMOTE, RPC_SERVICE, rpcBinding } from './lib/rpc.js'
 import { parseSdk, renderSdk } from './lib/sdk.js'
 
 /** Cordis plugin name. */
@@ -23,12 +26,18 @@ export const name = 'dsh-curate'
 /** Services this plugin reads. */
 export const inject = ['tools', 'systemPrompt']
 
-const BRIDGE_NAMES = Object.freeze(['curate_search', 'curate_describe', 'curate_prompt'])
-const SESSION_KEY = 'global'
+// The last completed assembly outlives a plugin reload, so saving configuration
+// does not blank the settings page until the next model request. A process-wide
+// symbol survives module re-evaluation; a Host restart clears it.
+const LAST_ASSEMBLY = Symbol.for('dsh-curate.last-assembly')
+let lastAssembly = globalThis[LAST_ASSEMBLY]
+  ?? { at: null, sections: [], entries: [], sdkText: '', sdkBytes: 0, visibleSdkBytes: 0 }
+
+const isObject = value => value !== null && typeof value === 'object' && !Array.isArray(value)
 
 function sessionKey(context) {
   const id = context?.session?.id
-  return typeof id === 'string' && id.length > 0 ? id : SESSION_KEY
+  return typeof id === 'string' && id.length > 0 ? id : 'unknown-session'
 }
 
 function clip(value, max) {
@@ -55,10 +64,21 @@ function toolDefinition({ name: toolName, description, parameters, output, execu
 function hiddenFor(parsed, policy) {
   const hidden = new Set()
   for (const entry of parsed.entries) {
-    if (BRIDGE_NAMES.includes(entry.name)) continue
+    if (isBridgeTool(entry.name)) continue
     if (availabilityOf(policy, entry.name) !== 'eager') hidden.add(entry.name)
   }
   return hidden
+}
+
+function summarizedFor(parsed, policy) {
+  const summarized = new Set()
+  for (const entry of parsed.entries) {
+    if (isBridgeTool(entry.name)) continue
+    if (availabilityOf(policy, entry.name) === 'eager' && disclosureOf(policy, entry.name) === 'summary') {
+      summarized.add(entry.name)
+    }
+  }
+  return summarized
 }
 
 /**
@@ -68,28 +88,49 @@ function hiddenFor(parsed, policy) {
 export function apply(ctx, config) {
   const promptPolicy = normalizePromptPolicy(config?.prompt)
   const policy = normalizePolicy(config?.capabilities)
-  const state = { catalogs: new Map(), sections: new Map(), sdk: new Map() }
+  const state = {
+    catalogs: new Map(),
+    sections: new Map(),
+    sdk: new Map(),
+    last: lastAssembly,
+  }
+  // A restart (including a settings save) empties per-instance maps. Seed the
+  // last observed projection so bridge tools and the page keep answering.
+  const seedCatalog = lastAssembly.entries.length === 0 ? undefined : buildCatalog({ entries: lastAssembly.entries }, policy)
+  const seedSections = lastAssembly.sections
 
   ctx.on('system-prompt/assemble', async (assembly, context, next) => {
     const projected = await next()
     try {
+      const rawSections = projected.sections.map(section => ({
+        name: section.name,
+        order: section.order,
+        text: typeof section.text === 'string' ? section.text : '',
+      }))
       const sections = applyPromptPolicy(projected.sections, promptPolicy)
       const sdk = sections.find(section => section.name === 'tools:sdk')
+      let entries = []
+      let sdkBytes = 0
+      let visibleSdkBytes = 0
+      let sdkText = ''
       if (sdk !== undefined && typeof sdk.text === 'string' && sdk.text.length > 0) {
+        sdkText = sdk.text
+        sdkBytes = Buffer.byteLength(sdk.text, 'utf8')
         const parsed = parseSdk(sdk.text)
         if (parsed !== undefined) {
+          entries = parsed.entries
           const catalog = buildCatalog(parsed, policy)
           const hidden = hiddenFor(parsed, policy)
+          const summarized = summarizedFor(parsed, policy)
           state.catalogs.set(sessionKey(context), catalog)
-          state.catalogs.set(SESSION_KEY, catalog)
           const sdkInfo = {
             declared: parsed.entries.filter(entry => !hidden.has(entry.name)).map(entry => entry.name),
             hidden: [...hidden],
           }
           state.sdk.set(sessionKey(context), sdkInfo)
-          state.sdk.set(SESSION_KEY, sdkInfo)
-          sdk.text = renderSdk(parsed, hidden)
+          sdk.text = renderSdk(parsed, hidden, summarized)
         }
+        visibleSdkBytes = Buffer.byteLength(sdk.text, 'utf8')
       }
       const sectionRows = sections.map(section => ({
         name: section.name,
@@ -97,7 +138,9 @@ export function apply(ctx, config) {
         text: typeof section.text === 'string' ? section.text : '',
       }))
       state.sections.set(sessionKey(context), sectionRows)
-      state.sections.set(SESSION_KEY, sectionRows)
+      lastAssembly = { at: Date.now(), sections: rawSections, entries, sdkText, sdkBytes, visibleSdkBytes }
+      globalThis[LAST_ASSEMBLY] = lastAssembly
+      state.last = lastAssembly
       return { ...projected, sections }
     } catch (error) {
       ctx.logger?.warn?.('curate: assembly transform failed; leaving the official assembly unchanged', error)
@@ -146,7 +189,7 @@ export function apply(ctx, config) {
       ),
     },
     async execute(args, exec) {
-      const catalog = state.catalogs.get(exec?.agent?.session?.id) ?? state.catalogs.get(SESSION_KEY)
+      const catalog = state.catalogs.get(exec?.agent?.session?.id) ?? seedCatalog
       if (catalog === undefined) return { tools: [], note: 'No PTC assembly has been observed yet; retry on the next program call.' }
       const limit = Number.isFinite(args.limit) ? Math.max(1, Math.min(50, Math.trunc(args.limit))) : 20
       const rows = searchCatalog(catalog, typeof args.query === 'string' ? args.query : '', limit)
@@ -183,7 +226,7 @@ export function apply(ctx, config) {
       render: (_args, value) => textResult(value.text),
     },
     async execute(args, exec) {
-      const catalog = state.catalogs.get(exec?.agent?.session?.id) ?? state.catalogs.get(SESSION_KEY)
+      const catalog = state.catalogs.get(exec?.agent?.session?.id) ?? seedCatalog
       if (catalog === undefined) return { text: 'No PTC assembly has been observed yet; retry on the next program call.' }
       const requested = Array.isArray(args.names) ? args.names.filter(value => typeof value === 'string') : []
       const found = []
@@ -216,10 +259,10 @@ export function apply(ctx, config) {
       render: (_args, value) => textResult(value.text),
     },
     async execute(_args, exec) {
-      const sections = state.sections.get(exec?.agent?.session?.id) ?? state.sections.get(SESSION_KEY)
+      const sections = state.sections.get(exec?.agent?.session?.id) ?? seedSections
       if (sections === undefined) return { text: 'No assembly observed yet.' }
       const rows = sections.map(section => section.order + '  ' + section.name + '  (' + Buffer.byteLength(section.text, 'utf8') + ' B)')
-      const sdkInfo = state.sdk.get(exec?.agent?.session?.id) ?? state.sdk.get(SESSION_KEY)
+      const sdkInfo = state.sdk.get(exec?.agent?.session?.id)
       const sdkLines = sdkInfo === undefined
         ? ['SDK: (not observed)']
         : ['SDK declared (' + sdkInfo.declared.length + '): ' + sdkInfo.declared.join(', '),
@@ -237,10 +280,92 @@ export function apply(ctx, config) {
     },
   })
 
+  const snapshotTool = toolDefinition({
+    name: 'curate_snapshot',
+    description: 'Report the latest assembly: prompt sections with sizes, capability availability, and SDK byte savings.',
+    parameters: { type: 'object', additionalProperties: false, properties: {} },
+    output: {
+      schema: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['text'],
+        properties: { text: { type: 'string' } },
+      },
+      render: (_args, value) => textResult(value.text),
+    },
+    async execute() {
+      return { text: describeSnapshot(currentSnapshot()) }
+    },
+  })
+
+  function currentSnapshot() {
+    return buildSnapshot({ config: { prompt: promptPolicy, capabilities: policy }, last: state.last })
+  }
+
+  function failure(code, message) {
+    return { ok: false, error: { code, message } }
+  }
+
+  async function savePolicy(raw, expectedConfigHash) {
+    const entry = ctx.fiber?.entry
+    const editor = ctx.get('configEditor')
+    if (entry === undefined || editor === undefined) {
+      return failure('config/unavailable', 'This profile cannot persist plugin configuration.')
+    }
+    const next = {
+      prompt: normalizePromptPolicy(raw?.prompt),
+      capabilities: normalizePolicy(raw?.capabilities),
+    }
+    const currentHash = hashConfig({ prompt: promptPolicy, capabilities: policy })
+    if (isStaleSave(expectedConfigHash, currentHash)) {
+      return failure('config/conflict', 'Another writer changed the curation policy. Select Read latest and apply the edit again.')
+    }
+    try {
+      await editor.edit(entry, current => ({ ...(isObject(current) ? current : {}), ...next }))
+    } catch (error) {
+      return failure('config/rejected', error instanceof Error ? error.message : String(error))
+    }
+    return { ok: true, value: { config: next, configHash: hashConfig(next) } }
+  }
+
+  async function invokeRpc(operation, payload) {
+    try {
+      if (operation === 'snapshot') return { ok: true, value: currentSnapshot() }
+      if (operation === 'section') {
+        const name = isObject(payload) && typeof payload.name === 'string' ? payload.name : ''
+        const section = state.last.sections.find(candidate => candidate.name === name)
+        return section === undefined
+          ? failure('section/unknown', 'No observed section named ' + JSON.stringify(name) + '.')
+          : { ok: true, value: { name, text: section.text } }
+      }
+      if (operation === 'save') return await savePolicy(payload?.config, payload?.expectedConfigHash)
+      return failure('rpc/unknown', 'Unknown curate operation ' + JSON.stringify(operation) + '.')
+    } catch (error) {
+      return failure('rpc/failed', error instanceof Error ? error.message : String(error))
+    }
+  }
+
   ctx.effect(function* () {
     yield ctx.tools.register(searchTool)
     yield ctx.tools.register(describeTool)
     yield ctx.tools.register(promptTool)
+    yield ctx.tools.register(snapshotTool)
+  })
+
+  const service = { invoke: invokeRpc }
+  service.typertRemote = rpcBinding(service)
+  ctx.effect(function* () {
+    yield ctx.provide(RPC_SERVICE, service)
+  }, 'curate: settings Remote service')
+
+  ctx.inject(['typert'], scope => {
+    scope.effect(() => scope.typert.register({
+      package: RPC_PACKAGE,
+      face: 'host',
+      schemas: [],
+      model: { services: [], events: [], objects: [] },
+      invocations: RPC_REMOTE.descriptors,
+    }), 'curate: settings Remote definition')
   })
 
   ctx.logger?.info?.('curate: active (' + policy.defaultAvailability + ' default, ' + Object.keys(policy.items).length + ' item rules)')
