@@ -3,16 +3,91 @@ import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import vm from 'node:vm'
 
-function loadClient() {
-  let plugin
+function createReactHarness() {
+  let states = []
+  let refs = []
+  let callbacks = []
+  let stateIndex = 0
+  let refIndex = 0
+  let callbackIndex = 0
+  let pendingEffects = []
+  let prevDeps = []
+  let effectIndex = 0
+  let activeTree = null
+  let currentRender = null
+  let rendering = false
+  let needsRerender = false
+  const depsChanged = (prior, deps) => prior === undefined || deps === undefined || deps.length !== prior.length || deps.some((d, i) => !Object.is(d, prior[i]))
   const React = {
-    createElement: (type, props, ...children) => ({ type, props, children }),
+    createElement: (type, props, ...children) => ({ type, props: props ?? {}, children: children.flat() }),
+    useState(initial) {
+      const index = stateIndex++
+      if (!(index in states)) states[index] = typeof initial === 'function' ? initial() : initial
+      const setState = value => {
+        const next = typeof value === 'function' ? value(states[index]) : value
+        if (!Object.is(next, states[index])) {
+          states[index] = next
+          if (rendering) { needsRerender = true; return }
+          if (currentRender !== null) activeTree = render(currentRender.component, currentRender.props)
+        }
+      }
+      return [states[index], setState]
+    },
+    useRef(initial) {
+      const index = refIndex++
+      if (!(index in refs)) refs[index] = { current: initial }
+      return refs[index]
+    },
+    useCallback(fn, deps) {
+      const index = callbackIndex++
+      const prior = callbacks[index]
+      if (prior === undefined || depsChanged(prior.deps, deps)) callbacks[index] = { fn, deps }
+      return callbacks[index].fn
+    },
+    useEffect(fn, deps) {
+      const index = effectIndex++
+      const prior = prevDeps[index]
+      if (depsChanged(prior, deps)) {
+        prevDeps[index] = deps
+        pendingEffects.push(fn)
+      }
+    },
+  }
+  function render(component, props) {
+    currentRender = { component, props }
+    rendering = true
+    let effects
+    try {
+      do {
+        needsRerender = false
+        stateIndex = 0
+        refIndex = 0
+        callbackIndex = 0
+        effectIndex = 0
+        pendingEffects = []
+        activeTree = component(props)
+      } while (needsRerender)
+      effects = pendingEffects.splice(0)
+    } finally {
+      rendering = false
+    }
+    for (const effect of effects) effect()
+    return activeTree
+  }
+  return { React, render, getTree: () => activeTree }
+}
+
+function loadClient(React) {
+  let plugin
+  const runtime = React ?? {
+    createElement: (type, props, ...children) => ({ type, props: props ?? {}, children: children.flat() }),
     useState: value => [value, () => {}],
+    useRef: value => ({ current: value }),
     useEffect: () => {},
     useCallback: fn => fn,
   }
   const context = vm.createContext({
-    window: { __ModuleLoader__: { load: entry => { plugin = entry.factory(specifier => specifier === 'react' ? React : undefined) } } },
+    window: { __ModuleLoader__: { load: entry => { plugin = entry.factory(specifier => specifier === 'react' ? runtime : undefined) } } },
     setTimeout,
     clearTimeout,
     console,
@@ -21,19 +96,44 @@ function loadClient() {
   return plugin
 }
 
-test('the client module registers one Curate settings page and its icon', () => {
-  const plugin = loadClient()
-  assert.deepEqual(Array.from(plugin.inject), ['slots', 'locale', 'remote'])
+function flattenNodes(node, out = []) {
+  if (node === null || node === undefined || typeof node === 'boolean') return out
+  if (typeof node === 'string' || typeof node === 'number') { out.push(node); return out }
+  if (Array.isArray(node)) { for (const child of node) flattenNodes(child, out); return out }
+  if (typeof node.type === 'function') {
+    flattenNodes(node.type(node.props), out)
+    return out
+  }
+  out.push(node)
+  for (const child of node.children ?? []) flattenNodes(child, out)
+  return out
+}
 
+function createClientContext(invoke) {
   const registrations = []
   const dictionaries = []
+  let mountCount = 0
+  let injectCalls = 0
+  const services = new Map()
+  const remote = {
+    async $mount() {
+      mountCount += 1
+      const ns = { invoke }
+      services.set('remote.curateRpc', ns)
+      remote.curateRpc = ns
+      return async () => { services.delete('remote.curateRpc'); delete remote.curateRpc }
+    },
+  }
   const ctx = {
+    remote,
+    get: key => services.get(key),
+    inject: (_deps, fn) => { injectCalls += 1; fn(ctx) },
     locale: {
-      bind: () => key => key,
+      bind: () => key => dictionaries[0]?.copy?.en?.[key] ?? key,
       register: (ns, copy) => { dictionaries.push({ ns, copy }); return () => {} },
     },
     slots: {
-      inject: (name, register) => { register(); return () => {} },
+      inject: (_name, register) => { register(); return () => {} },
       register: (options, component) => {
         registrations.push({ options, component })
         return () => {}
@@ -41,26 +141,150 @@ test('the client module registers one Curate settings page and its icon', () => 
     },
     effect: fn => { fn(); return () => {} },
   }
+  return { ctx, registrations, dictionaries, stats: () => ({ mountCount, injectCalls }) }
+}
+
+const SAMPLE_SNAPSHOT = {
+  observedAt: 1700000000000,
+  configHash: 'abcd1234',
+  config: {
+    prompt: { hidden: [], overrides: {}, append: [] },
+    capabilities: { defaultAvailability: 'eager', defaultDisclosure: 'full', items: {} },
+  },
+  sections: [{ name: 'harness:identity', order: -1000, bytes: 48, hidden: false, overridden: false, appended: false, locked: false }],
+  tools: [{ name: 'web_search', description: 'Search web', availability: 'eager', disclosure: 'full', bytes: 2048, locked: false }],
+  stats: {
+    toolCount: 1,
+    hiddenToolCount: 0,
+    summarizedToolCount: 0,
+    sdkBytes: 2048,
+    visibleSdkBytes: 2048,
+    savedBytes: 0,
+    promptBytes: 4096,
+    promptVisibleBytes: 4096,
+    hiddenSectionCount: 0,
+    overriddenSectionCount: 0,
+    appendedCount: 0,
+  },
+}
+
+test('the client module registers one Curate settings page without shadowing locale t', () => {
+  const plugin = loadClient()
+  assert.deepEqual(Array.from(plugin.inject), ['slots', 'locale', 'remote'])
+
+  const { ctx, registrations, dictionaries } = createClientContext(async () => ({ ok: true, value: { ok: true, value: SAMPLE_SNAPSHOT } }))
   plugin.apply(ctx)
 
   const section = registrations.find(entry => entry.options.name === 'settings.section')
   assert.equal(section?.options.id, 'curate')
   assert.equal(section?.options.order, 60)
+  assert.equal(section?.options.locale, 'curate')
   assert.equal(typeof section?.options.label, 'function')
   assert.equal(typeof section?.component, 'function')
+  const injected = section.options.inject()
+  assert.equal(typeof injected.rpc, 'function')
+  assert.equal('t' in injected, false)
 
   const icon = registrations.find(entry => entry.options.name === 'settings.section.icon')
   assert.equal(icon?.options.id, 'curate')
   assert.equal(typeof icon?.component, 'function')
 
-  const page = section.component({ t: key => key, rpc: async () => ({ ok: false }) })
-  assert.equal(page.type, 'div')
-  assert.equal(page.props.className, 'curate-page')
-
   assert.equal(dictionaries.length, 1)
   assert.equal(dictionaries[0].ns, 'curate')
   assert.equal(dictionaries[0].copy.en.nav, 'Curate')
   assert.equal(dictionaries[0].copy.zh.nav, 'Curate')
-  assert.equal(typeof dictionaries[0].copy.en.save, 'string')
-  assert.equal(typeof dictionaries[0].copy.zh.save, 'string')
+})
+
+test('rpc unwraps the Typert gateway RemoteResult envelope for success, business errors, and transient retries', async () => {
+  let calls = 0
+  const { ctx, registrations, stats } = createClientContext(async (operation, payload) => {
+    calls += 1
+    if (operation === 'snapshot' && calls === 1) {
+      return { ok: false, error: { code: 'gateway/service-unavailable', message: 'restarting' } }
+    }
+    if (operation === 'snapshot') {
+      return { ok: true, value: { ok: true, value: SAMPLE_SNAPSHOT } }
+    }
+    if (operation === 'save') {
+      return { ok: true, value: { ok: false, error: { code: 'config/conflict', message: 'stale hash' } } }
+    }
+    return { ok: true, value: { ok: true, value: { name: payload.name, text: 'raw text' } } }
+  })
+  const plugin = loadClient()
+  plugin.apply(ctx)
+  const { rpc } = registrations.find(entry => entry.options.name === 'settings.section').options.inject()
+
+  const snap = await rpc('snapshot')
+  assert.equal(snap.ok, true)
+  assert.equal(snap.value.configHash, 'abcd1234')
+  assert.equal(snap.value.config.capabilities.defaultAvailability, 'eager')
+  assert.equal(calls, 2)
+  assert.equal(stats().mountCount, 1)
+  assert.equal(stats().injectCalls, 0)
+
+  const conflict = await rpc('save', { config: SAMPLE_SNAPSHOT.config, expectedConfigHash: 'old' })
+  assert.equal(conflict.ok, false)
+  assert.equal(conflict.error.code, 'config/conflict')
+  assert.equal(conflict.error.message, 'stale hash')
+
+  const sec = await rpc('section', { name: 'harness:identity' })
+  assert.equal(sec.ok, true)
+  assert.equal(sec.value.text, 'raw text')
+})
+
+test('CurateSection loads gateway-wrapped snapshot, translates on-demand, avoids duplicate units, and handles empty order', async () => {
+  const harness = createReactHarness()
+  const plugin = loadClient(harness.React)
+  const { ctx, registrations, dictionaries } = createClientContext(async () => ({
+    ok: true,
+    value: { ok: true, value: SAMPLE_SNAPSHOT },
+  }))
+  plugin.apply(ctx)
+  const section = registrations.find(entry => entry.options.name === 'settings.section')
+  const { rpc } = section.options.inject()
+  const en = dictionaries[0].copy.en
+  const zh = dictionaries[0].copy.zh
+  const t = key => { assert.ok(Object.hasOwn(en, key), 'missing EN locale key: ' + key); assert.ok(Object.hasOwn(zh, key), 'missing ZH locale key: ' + key); return en[key] }
+
+  harness.render(section.component, { t, rpc })
+  await new Promise(resolve => setTimeout(resolve, 20))
+  const nodes = flattenNodes(harness.getTree())
+  const texts = nodes.filter(n => typeof n === 'string')
+  assert.equal(texts.some(text => text.includes('not valid JSON')), false)
+  assert.equal(texts.some(text => text.includes('KB B') || text.includes('B B')), false)
+  assert.ok(texts.includes('On demand'))
+  assert.equal(texts.includes('on-demand'), false)
+
+  const addButton = nodes.find(n => n && typeof n === 'object' && n.type === 'button' && n.children?.includes('Add section'))
+  assert.ok(addButton)
+  addButton.props.onClick()
+  const afterAdd = flattenNodes(harness.getTree())
+  const orderInput = afterAdd.find(n => n && typeof n === 'object' && n.type === 'input' && n.props?.type === 'number')
+  assert.ok(orderInput)
+  orderInput.props.onChange({ target: { value: '' } })
+  const afterClear = flattenNodes(harness.getTree())
+  const clearedOrderInput = afterClear.find(n => n && typeof n === 'object' && n.type === 'input' && n.props?.type === 'number')
+  assert.equal(Number.isNaN(clearedOrderInput.props.value), false)
+  assert.equal(clearedOrderInput.props.value, '')
+})
+
+test('CurateSection keeps configuration cards accessible before the first PTC assembly', async () => {
+  const harness = createReactHarness()
+  const plugin = loadClient(harness.React)
+  const emptySnapshot = { ...SAMPLE_SNAPSHOT, observedAt: null, sections: [], tools: [] }
+  const { ctx, registrations, dictionaries } = createClientContext(async () => ({
+    ok: true,
+    value: { ok: true, value: emptySnapshot },
+  }))
+  plugin.apply(ctx)
+  const section = registrations.find(entry => entry.options.name === 'settings.section')
+  const { rpc } = section.options.inject()
+  const en = dictionaries[0].copy.en
+  const t = key => en[key] ?? key
+
+  harness.render(section.component, { t, rpc })
+  await new Promise(resolve => setTimeout(resolve, 20))
+  const nodes = flattenNodes(harness.getTree())
+  const cards = nodes.filter(n => n && typeof n === 'object' && n.type === 'section' && n.props?.className === 'curate-card')
+  assert.equal(cards.length, 2)
 })
