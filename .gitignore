@@ -1,0 +1,11 @@
+# 临时产物——见 AGENTS.md「临时产物不要乱放」
+tmp/
+
+# 本地 Markdown 工单系统——见 AGENTS.md「工单平时不被追踪」
+.scratch/
+
+# 常见噪声
+node_modules/
+*.log
+.DS_Store
+Thumbs.db
