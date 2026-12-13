@@ -22,8 +22,8 @@ description-depth control, and every observed prompt section with its order and
 size. Selecting **Edit text** fetches the section's raw text for an override;
 **Hide** removes it; appended sections get their own name, order, and text.
 
-The page previews the edited policy before saving: hidden count, summarized
-count, and predicted SDK bytes. **Save** writes the profile patch through the
+The page previews hidden and summarized counts plus prompt byte changes before
+saving, and updates predicted SDK bytes once saved. **Save** writes the profile patch through the
 Host configuration editor, which restarts the plugin. The page reloads the
 snapshot afterwards, using the retained last assembly so it does not blank.
 

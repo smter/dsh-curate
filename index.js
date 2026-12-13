@@ -108,7 +108,8 @@ export function apply(ctx, config) {
         text: typeof section.text === 'string' ? section.text : '',
       }))
       const sections = applyPromptPolicy(projected.sections, promptPolicy)
-      const sdk = sections.find(section => section.name === 'tools:sdk')
+      const sdkIndex = sections.findIndex(section => section.name === 'tools:sdk')
+      const sdk = sdkIndex === -1 ? undefined : sections[sdkIndex]
       let entries = []
       let sdkBytes = 0
       let visibleSdkBytes = 0
@@ -128,9 +129,12 @@ export function apply(ctx, config) {
             hidden: [...hidden],
           }
           state.sdk.set(sessionKey(context), sdkInfo)
-          sdk.text = renderSdk(parsed, hidden, summarized)
+          const renderedSdk = renderSdk(parsed, hidden, summarized)
+          sections[sdkIndex] = { ...sdk, text: renderedSdk }
+          visibleSdkBytes = Buffer.byteLength(renderedSdk, 'utf8')
+        } else {
+          visibleSdkBytes = sdkBytes
         }
-        visibleSdkBytes = Buffer.byteLength(sdk.text, 'utf8')
       }
       const sectionRows = sections.map(section => ({
         name: section.name,

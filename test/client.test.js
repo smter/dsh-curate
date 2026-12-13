@@ -288,3 +288,56 @@ test('CurateSection keeps configuration cards accessible before the first PTC as
   const cards = nodes.filter(n => n && typeof n === 'object' && n.type === 'section' && n.props?.className === 'curate-card')
   assert.equal(cards.length, 2)
 })
+
+test('CurateSection keeps locked bridge tools eager, allows restoring hidden tools:sdk, and distinguishes filter empty state', async () => {
+  const harness = createReactHarness()
+  const plugin = loadClient(harness.React)
+  const richSnapshot = {
+    ...SAMPLE_SNAPSHOT,
+    config: {
+      prompt: { hidden: ['tools:sdk'], overrides: {}, append: [] },
+      capabilities: { defaultAvailability: 'on-demand', defaultDisclosure: 'summary', items: { web_search: { availability: 'eager', disclosure: 'summary' } } },
+    },
+    sections: [
+      ...SAMPLE_SNAPSHOT.sections,
+      { name: 'tools:sdk', order: 5000, bytes: 2048, hidden: true, overridden: false, appended: false, locked: true },
+    ],
+    tools: [
+      ...SAMPLE_SNAPSHOT.tools,
+      { name: 'curate_search', description: 'Bridge search', availability: 'eager', disclosure: 'full', bytes: 256, locked: true },
+    ],
+  }
+  const { ctx, registrations, dictionaries } = createClientContext(async () => ({
+    ok: true,
+    value: { ok: true, value: richSnapshot },
+  }))
+  plugin.apply(ctx)
+  const section = registrations.find(entry => entry.options.name === 'settings.section')
+  const { rpc } = section.options.inject()
+  const en = dictionaries[0].copy.en
+  const zh = dictionaries[0].copy.zh
+  const t = key => { assert.ok(Object.hasOwn(en, key), 'missing EN: ' + key); assert.ok(Object.hasOwn(zh, key), 'missing ZH: ' + key); return en[key] }
+
+  harness.render(section.component, { t, rpc })
+  await new Promise(resolve => setTimeout(resolve, 20))
+  const nodes = flattenNodes(harness.getTree())
+
+  const bridgeSelect = nodes.find(n => n && typeof n === 'object' && n.type === 'select' && n.props?.['aria-label'] === 'Availability curate_search')
+  assert.equal(bridgeSelect?.props.value, 'eager')
+  assert.equal(bridgeSelect?.props.disabled, true)
+
+  const restoreSdk = nodes.find(n => n && typeof n === 'object' && n.type === 'button' && n.props?.['aria-label'] === 'Restore tools:sdk')
+  assert.ok(restoreSdk)
+  assert.equal(restoreSdk.props.disabled, false)
+
+  const resetBtn = nodes.find(n => n && typeof n === 'object' && n.type === 'button' && n.props?.['aria-label'] === 'Reset web_search')
+  assert.ok(resetBtn)
+  resetBtn.props.onClick()
+  const afterReset = flattenNodes(harness.getTree())
+  assert.equal(afterReset.some(n => n && typeof n === 'object' && n.type === 'button' && n.props?.['aria-label'] === 'Reset web_search'), false)
+
+  const filterInput = afterReset.find(n => n && typeof n === 'object' && n.type === 'input' && n.props?.className === 'curate-input')
+  filterInput.props.onChange({ target: { value: 'zzzz-no-match' } })
+  const afterFilter = flattenNodes(harness.getTree())
+  assert.ok(afterFilter.includes('No tools match the filter.'))
+})

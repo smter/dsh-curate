@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Curate",
-    "description": "在官方 PTC 环境中精简或改写系统提示词段落，并按需披露程序能力。",
+    "description": "在“设置 → Curate”中精简或改写 PTC 系统提示词段落，并按需披露程序能力。隐藏仅控制披露，不构成权限边界。",
     "detail": "docs/DETAIL.md"
   }
 }

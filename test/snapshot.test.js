@@ -86,3 +86,27 @@ test('a save is stale only when it carries an old hash', () => {
   assert.equal(isStaleSave(current, current), false)
   assert.equal(isStaleSave('00000000', current), true)
 })
+
+test('buildSnapshot keeps locked bridge tools eager and excludes them from hidden counts', () => {
+  const base = lastAssembly()
+  const withBridge = {
+    ...base,
+    entries: [
+      ...base.entries,
+      { name: 'curate_search', description: 'Search curated tools', block: '  curate_search: {};' },
+    ],
+  }
+  const snapshot = buildSnapshot({
+    config: {
+      prompt: normalizePromptPolicy(),
+      capabilities: normalizePolicy({ defaultAvailability: 'on-demand', defaultDisclosure: 'summary' }),
+    },
+    last: withBridge,
+  })
+  const bridge = snapshot.tools.find(tool => tool.name === 'curate_search')
+  assert.equal(bridge.locked, true)
+  assert.equal(bridge.availability, 'eager')
+  assert.equal(bridge.disclosure, 'full')
+  assert.equal(snapshot.stats.hiddenToolCount, 2)
+  assert.equal(snapshot.stats.summarizedToolCount, 0)
+})

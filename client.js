@@ -46,7 +46,9 @@ window.__ModuleLoader__.load({
       savedUnconfirmed: 'Saved, but the new snapshot has not loaded yet. Select Read latest to confirm the projected numbers.',
       bridgeNote: 'Curate bridge tools stay visible so search and describe always work.',
       invalidAppend: 'Every appended section needs a non-empty name and text, a finite order, and a unique name.',
+      appendConflict: 'Appended section names cannot collide with an existing prompt section.',
       savedLabel: 'saved',
+      recalcOnSave: 'recalculated on save',
       capabilities: 'Capabilities',
       capabilitiesNote: 'Visible tools stay in the SDK. On demand tools move behind curate_search. Disabled tools disappear from the SDK and from search.',
       defaults: 'Defaults',
@@ -59,14 +61,17 @@ window.__ModuleLoader__.load({
       summary: 'Summary',
       filter: 'Filter tools',
       noTools: 'No tools observed yet.',
+      noMatchingTools: 'No tools match the filter.',
       unobserved: 'Not in the latest assembly',
       fixed: 'Fixed',
+      resetTool: 'Reset',
       prompt: 'Prompt sections',
       promptNote: 'Hidden sections are removed. An override replaces the section text. Appended sections follow the official ones at their order.',
       noSections: 'No sections observed yet.',
       hide: 'Hide',
       restore: 'Restore',
-      override: 'Override',
+      hiddenState: 'Hidden',
+      overriddenState: 'Overridden',
       editOverride: 'Edit text',
       resetOverride: 'Reset',
       appended: 'Appended',
@@ -76,6 +81,8 @@ window.__ModuleLoader__.load({
       text: 'Text',
       remove: 'Remove',
       save: 'Save',
+      apply: 'Apply',
+      cancel: 'Cancel',
       saving: 'Saving…',
       discard: 'Discard',
       unsaved: 'Unsaved changes',
@@ -86,14 +93,16 @@ window.__ModuleLoader__.load({
       sdkWarning: 'Hiding tools:sdk removes every program binding from the next request, including Curate bridge tools.',
       statTools: 'tools declared',
       statHidden: 'hidden',
+      statSummarized: 'summarized',
       statSdk: 'SDK bytes',
       statPrompt: 'prompt bytes',
-      close: 'Close',
+      rawLabel: 'raw',
       overrideFor: 'Section text for',
-      bytes: 'B',
       notObserved: 'Not observed',
-      defaultTag: 'default',
-      valueRequired: 'Enter a value first.',
+      errConflict: 'Another writer changed the curation policy. Select Read latest and apply the edit again.',
+      errUnavailable: 'This profile cannot persist plugin configuration.',
+      errSectionUnknown: 'This section is not in the latest assembly.',
+      errTransport: 'The Curate Remote service is unavailable. Enable the plugin and try again.',
     }
 
     const ZH = {
@@ -112,7 +121,9 @@ window.__ModuleLoader__.load({
       savedUnconfirmed: '已保存，但新快照尚未取回。点“读取最新装配”确认推算的数字。',
       bridgeNote: 'Curate 的桥工具始终可见，检索与描述才能一直工作。',
       invalidAppend: '每个追加段落都需要非空名称与文本、有限的顺序值，并且名称不能重复。',
+      appendConflict: '追加段落的名称不能与已有提示词段落重名。',
       savedLabel: '已节省',
+      recalcOnSave: '保存后重算',
       capabilities: '能力',
       capabilitiesNote: '可见工具保留在 SDK 中；按需工具移到 curate_search 之后；禁用工具从 SDK 与检索中一起消失。',
       defaults: '默认值',
@@ -125,14 +136,17 @@ window.__ModuleLoader__.load({
       summary: '摘要',
       filter: '筛选工具',
       noTools: '还没有观测到工具。',
+      noMatchingTools: '没有匹配的工具。',
       unobserved: '不在最近一次装配中',
       fixed: '固定',
+      resetTool: '重置',
       prompt: '提示词段落',
-      promptNote: '关闭会移除段落；覆盖会替换段落文本；追加段落在官方段落之后按 order 排列。',
+      promptNote: '关闭会移除段落；覆盖会替换段落文本；追加段落在官方段落之后按顺序排列。',
       noSections: '还没有观测到段落。',
       hide: '关闭',
       restore: '恢复',
-      override: '覆盖',
+      hiddenState: '已关闭',
+      overriddenState: '已覆盖',
       editOverride: '编辑文本',
       resetOverride: '重置',
       appended: '追加',
@@ -142,6 +156,8 @@ window.__ModuleLoader__.load({
       text: '文本',
       remove: '移除',
       save: '保存',
+      apply: '应用',
+      cancel: '取消',
       saving: '保存中…',
       discard: '放弃',
       unsaved: '有未保存的改动',
@@ -152,20 +168,29 @@ window.__ModuleLoader__.load({
       sdkWarning: '关闭 tools:sdk 会让下一次请求失去全部程序绑定，包括 Curate 的桥工具。',
       statTools: '个工具声明',
       statHidden: '个已隐藏',
+      statSummarized: '个摘要',
       statSdk: 'SDK 字节',
       statPrompt: '提示词字节',
-      close: '关闭',
+      rawLabel: '原始',
       overrideFor: '段落文本：',
-      bytes: 'B',
       notObserved: '未观测',
-      defaultTag: '默认',
-      valueRequired: '请先填写内容。',
+      errConflict: '配置已被其他写入方修改，请点击“读取最新装配”后重新编辑。',
+      errUnavailable: '当前 profile 不支持持久化插件配置。',
+      errSectionUnknown: '最近一次装配中未包含该段落。',
+      errTransport: 'Curate Remote 服务不可用，请确认插件已启用后重试。',
     }
 
     const EMPTY = { prompt: { hidden: [], overrides: {}, append: [] }, capabilities: { defaultAvailability: 'eager', defaultDisclosure: 'full', items: {} } }
     const clone = value => JSON.parse(JSON.stringify(value))
     const available = ['eager', 'on-demand', 'disabled']
+    const AVAILABILITY_LABEL = { eager: 'eager', 'on-demand': 'onDemand', disabled: 'disabled' }
     const disclosed = ['full', 'summary']
+    const RETRYABLE_RPC_CODES = new Set([
+      'gateway/service-unavailable',
+      'gateway/definition-unavailable',
+      'gateway/invocation-unavailable',
+      'gateway/internal',
+    ])
 
     function sameConfig(left, right) {
       return JSON.stringify(left) === JSON.stringify(right)
@@ -179,52 +204,89 @@ window.__ModuleLoader__.load({
       return (value / 1024).toFixed(1) + ' KB'
     }
 
+    const UTF8 = typeof TextEncoder === 'function' ? new TextEncoder() : null
+    function byteLength(text) {
+      if (typeof text !== 'string' || text.length === 0) return 0
+      return UTF8 !== null ? UTF8.encode(text).length : text.length
+    }
+
+    function formatRpcError(error, t, fallbackKey) {
+      if (error?.code === 'config/conflict') return t('errConflict')
+      if (error?.code === 'config/unavailable') return t('errUnavailable')
+      if (error?.code === 'section/unknown') return t('errSectionUnknown')
+      if (error?.transport === true) return t('errTransport')
+      return error?.message ?? t(fallbackKey)
+    }
+
     function union(observed, configured) {
       const names = new Set(observed)
       for (const name of configured) names.add(name)
       return [...names].sort((a, b) => a < b ? -1 : a > b ? 1 : 0)
     }
 
+    function normalizeCandidate(value) {
+      const next = clone(value)
+      if (Array.isArray(next.prompt?.append)) {
+        next.prompt.append = next.prompt.append.map(entry => ({
+          name: typeof entry.name === 'string' ? entry.name.trim() : '',
+          order: entry.order,
+          text: entry.text,
+        }))
+      }
+      return next
+    }
+
     function createRpc(ctx) {
-      let scope
-      let mounting
-      let mounted = false
-      async function ensure() {
-        if (scope !== undefined) return scope
-        if (mounting === undefined) {
-          mounting = (async () => {
-            if (!mounted) {
-              await ctx.remote.$mount(RPC_REMOTE)
-              mounted = true
-            }
-            await ctx.inject(['remote.' + RPC_SERVICE], current => { scope = current })
-          })().catch(error => {
-            mounting = undefined
+      let mounting = null
+      function ensureMounted() {
+        if (mounting === null) {
+          mounting = ctx.remote.$mount(RPC_REMOTE).catch(error => {
+            mounting = null
             throw error
           })
         }
-        await mounting
-        return scope
+        return mounting
+      }
+      function resolveService() {
+        const service = ctx.get?.('remote.' + RPC_SERVICE) ?? ctx.remote?.[RPC_SERVICE]
+        if (service === undefined || typeof service.invoke !== 'function') return undefined
+        return service
       }
       return async function call(operation, payload) {
-        for (let attempt = 0; attempt < 2; attempt += 1) {
+        const maxAttempts = operation === 'save' ? 1 : 3
+        for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
           try {
-            const current = await ensure()
-            const service = current?.remote?.[RPC_SERVICE]
-            if (service === undefined || typeof service.invoke !== 'function') {
+            await ensureMounted()
+            const service = resolveService()
+            if (service === undefined) {
               throw new Error('The Curate Remote service is unavailable. Enable the plugin and try again.')
             }
-            return await service.invoke(operation, payload)
+            const wire = await service.invoke(operation, payload)
+            if (wire?.ok !== true) {
+              const code = wire?.error?.code
+              const message = wire?.error?.message ?? 'The Curate Remote service is unavailable.'
+              if (attempt + 1 < maxAttempts && RETRYABLE_RPC_CODES.has(code)) {
+                await sleep(250 * (attempt + 1))
+                continue
+              }
+              return { ok: false, error: { code: code ?? 'rpc/transport', message, transport: true } }
+            }
+            const inner = wire.value
+            if (inner === null || typeof inner !== 'object' || typeof inner.ok !== 'boolean') {
+              return { ok: false, error: { code: 'rpc/malformed', message: 'Curate returned an unexpected response shape.' } }
+            }
+            return inner
           } catch (error) {
-            // A saved configuration restarts the Host plugin. Re-resolve the
-            // namespace once so the calling page survives that restart.
-            if (attempt > 0) throw error
-            scope = undefined
-            mounting = undefined
-            await sleep(200)
+            if (attempt + 1 >= maxAttempts) {
+              return {
+                ok: false,
+                error: { code: 'rpc/failed', message: error instanceof Error ? error.message : String(error), transport: true },
+              }
+            }
+            await sleep(250 * (attempt + 1))
           }
         }
-        throw new Error('The Curate Remote service is unavailable.')
+        return { ok: false, error: { code: 'rpc/failed', message: 'The Curate Remote service is unavailable.', transport: true } }
       }
     }
 
@@ -241,16 +303,17 @@ window.__ModuleLoader__.load({
         '.curate-card{border:1px solid var(--dsw-alias-border-l2);border-radius:12px;padding:16px;display:flex;flex-direction:column;gap:12px}',
         '.curate-card h3{margin:0;font-size:15px;font-weight:600}',
         '.curate-note{margin:0;color:var(--dsw-alias-label-tertiary);font-size:12px}',
-        '.curate-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0;border-top:1px solid var(--dsw-alias-border-l2)}',
+        '.curate-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px 12px;padding:10px 0;border-top:1px solid var(--dsw-alias-border-l2)}',
         '.curate-main{min-width:0;display:flex;flex-direction:column;gap:2px}',
         '.curate-name{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px;overflow-wrap:anywhere}',
         '.curate-desc{color:var(--dsw-alias-label-tertiary);font-size:12px;overflow-wrap:anywhere}',
-        '.curate-actions{display:flex;align-items:center;gap:8px;flex-shrink:0}',
+        '.curate-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px;flex-shrink:0}',
         '.curate-button{border:1px solid var(--dsw-alias-border-l2);background:transparent;color:var(--dsw-alias-label-primary);border-radius:8px;padding:4px 10px;font-size:12px;cursor:pointer}',
-        '.curate-button:hover{background:var(--dsw-alias-interactive-bg-hover)}',
+        '.curate-button:not([disabled]):hover{background:var(--dsw-alias-interactive-bg-hover)}',
         '.curate-button[disabled]{opacity:.5;cursor:default}',
         '.curate-button-primary{border-color:var(--dsw-alias-button-primary-fill);background:var(--dsw-alias-button-primary-fill);color:var(--dsw-alias-label-primary-foreground)}',
-        '.curate-button-primary:hover{background:var(--dsw-alias-button-primary-hover)}',
+        '.curate-button-primary:not([disabled]):hover{background:var(--dsw-alias-button-primary-hover)}',
+        '.curate-button:focus-visible,.curate-select:focus-visible,.curate-input:focus-visible,.curate-textarea:focus-visible{outline:2px solid var(--dsw-alias-button-primary-fill);outline-offset:1px}',
         '.curate-select,.curate-input{background:var(--dsw-alias-bg-layer-2,transparent);color:var(--dsw-alias-label-primary);border:1px solid var(--dsw-alias-border-l2);border-radius:8px;padding:4px 8px;font-size:12px;min-width:0}',
         '.curate-input{width:100%;box-sizing:border-box}',
         '.curate-textarea{width:100%;box-sizing:border-box;min-height:120px;resize:vertical;background:var(--dsw-alias-bg-layer-2,transparent);color:var(--dsw-alias-label-primary);border:1px solid var(--dsw-alias-border-l2);border-radius:8px;padding:8px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;line-height:1.5}',
@@ -258,7 +321,7 @@ window.__ModuleLoader__.load({
         '.curate-banner{border:1px solid var(--dsw-alias-border-l2);border-radius:10px;padding:10px 12px;font-size:12px;color:var(--dsw-alias-label-secondary)}',
         '.curate-banner-error{border-color:var(--dsw-alias-state-error-primary);color:var(--dsw-alias-state-error-primary)}',
         '.curate-banner-success{border-color:var(--dsw-alias-state-success-primary);color:var(--dsw-alias-state-success-primary)}',
-        '.curate-savebar{position:sticky;bottom:0;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 12px;border:1px solid var(--dsw-alias-border-l2);border-radius:10px;background:var(--dsw-alias-bg-layer-3)}',
+        '.curate-savebar{position:sticky;bottom:0;z-index:2;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px 12px;padding:10px 12px;border:1px solid var(--dsw-alias-border-l2);border-radius:10px;background:var(--dsw-alias-bg-layer-3)}',
         '.curate-field{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--dsw-alias-label-tertiary)}',
         '.curate-grid{display:grid;grid-template-columns:minmax(120px,1fr) 100px;gap:8px}',
         '.curate-append{border:1px dashed var(--dsw-alias-border-l3);border-radius:10px;padding:12px;display:flex;flex-direction:column;gap:8px}',
@@ -272,7 +335,7 @@ window.__ModuleLoader__.load({
 
     const PAGE_STYLE = styles()
 
-    function ToolRow({ name, row, explicit, effective, onAvailability, onDisclosure, t }) {
+    function ToolRow({ name, row, explicit, effective, onAvailability, onDisclosure, onReset, t }) {
       const availability = effective.availability
       const disclosure = effective.disclosure
       return h('div', { className: 'curate-row' },
@@ -283,11 +346,15 @@ window.__ModuleLoader__.load({
         h('div', { className: 'curate-actions' },
           row !== undefined ? h('span', { className: 'curate-chip' }, formatBytes(row.bytes)) : null,
           explicit ? h('span', { className: 'curate-chip' }, t('custom')) : null,
+          explicit && row?.locked !== true ? h('button', {
+            type: 'button', className: 'curate-button', 'aria-label': t('resetTool') + ' ' + name,
+            onClick: () => onReset(name),
+          }, t('resetTool')) : null,
           row?.locked === true ? h('span', { className: 'curate-chip' }, t('fixed')) : null,
           h('select', {
             className: 'curate-select', value: availability, disabled: row?.locked === true, 'aria-label': t('availability') + ' ' + name,
             onChange: event => onAvailability(name, event.target.value),
-          }, available.map(value => h('option', { key: value, value }, t(value)))),
+          }, available.map(value => h('option', { key: value, value }, t(AVAILABILITY_LABEL[value])))),
           h('select', {
             className: 'curate-select', value: disclosure, disabled: row?.locked === true || availability !== 'eager',
             'aria-label': t('disclosure') + ' ' + name,
@@ -301,7 +368,7 @@ window.__ModuleLoader__.load({
           h('label', { className: 'curate-field' }, t('name'),
             h('input', { className: 'curate-input', value: entry.name, onChange: event => onChange(index, { name: event.target.value }) })),
           h('label', { className: 'curate-field' }, t('order'),
-            h('input', { className: 'curate-input', type: 'number', value: entry.order, onChange: event => onChange(index, { order: event.target.value === '' ? Number.NaN : Number(event.target.value) }) }))),
+            h('input', { className: 'curate-input', type: 'number', value: Number.isFinite(entry.order) ? entry.order : '', onChange: event => onChange(index, { order: event.target.value === '' ? Number.NaN : Number(event.target.value) }) }))),
         h('label', { className: 'curate-field' }, t('text'),
           h('textarea', { className: 'curate-textarea', value: entry.text, onChange: event => onChange(index, { text: event.target.value }) })),
         h('div', { className: 'curate-actions' },
@@ -319,25 +386,43 @@ window.__ModuleLoader__.load({
       const [saving, setSaving] = React.useState(false)
       const [filter, setFilter] = React.useState('')
       const [editing, setEditing] = React.useState(null)
+      const [appendTouched, setAppendTouched] = React.useState(false)
+      const tRef = React.useRef(t)
+      tRef.current = t
+      const loadSeqRef = React.useRef(0)
+      const editSeqRef = React.useRef(0)
+      const mountedRef = React.useRef(true)
 
       const load = React.useCallback(async () => {
+        const seq = ++loadSeqRef.current
         setRefreshing(true)
         setError(null)
         try {
           const result = await rpc('snapshot')
-          if (result?.ok !== true) throw new Error(result?.error?.message ?? t('loadFailed'))
-          setSnapshot(result.value)
-          setDraft(clone(result.value.config))
+          if (seq !== loadSeqRef.current) return
+          if (result?.ok !== true) throw new Error(formatRpcError(result?.error, tRef.current, 'loadFailed'))
+          const value = result.value
+          if (value === null || typeof value !== 'object' || value.config === undefined) {
+            throw new Error(tRef.current('loadFailed'))
+          }
+          setSnapshot(value)
+          setDraft(clone(value.config))
+          setAppendTouched(false)
           setStatus('ready')
         } catch (cause) {
+          if (seq !== loadSeqRef.current) return
           setError(cause instanceof Error ? cause.message : String(cause))
           setStatus(current => current === 'ready' ? 'ready' : 'error')
         } finally {
-          setRefreshing(false)
+          if (seq === loadSeqRef.current) setRefreshing(false)
         }
-      }, [rpc, t])
+      }, [rpc])
 
-      React.useEffect(() => { void load() }, [load])
+      React.useEffect(() => {
+        mountedRef.current = true
+        void load()
+        return () => { mountedRef.current = false; loadSeqRef.current += 1; editSeqRef.current += 1 }
+      }, [load])
 
       const dirty = snapshot !== null && draft !== null && !sameConfig(draft, snapshot.config)
       const editorDirty = editing !== null && editing.loading !== true && editing.error === undefined
@@ -354,7 +439,8 @@ window.__ModuleLoader__.load({
         setError(null)
       }
 
-      function effectiveTool(name) {
+      function effectiveTool(name, row) {
+        if (row?.locked === true) return { availability: 'eager', disclosure: 'full' }
         const item = draft?.capabilities.items?.[name]
         return {
           availability: item?.availability ?? draft?.capabilities.defaultAvailability ?? 'eager',
@@ -369,7 +455,9 @@ window.__ModuleLoader__.load({
             disclosure: next.capabilities.defaultDisclosure,
           }
           item[key] = value
-          if (item.availability === next.capabilities.defaultAvailability && item.disclosure === next.capabilities.defaultDisclosure) {
+          if (item.availability !== 'eager') item.disclosure = next.capabilities.defaultDisclosure
+          if (item.availability === next.capabilities.defaultAvailability
+            && (item.availability !== 'eager' || item.disclosure === next.capabilities.defaultDisclosure)) {
             delete next.capabilities.items[name]
           } else {
             next.capabilities.items[name] = item
@@ -377,7 +465,15 @@ window.__ModuleLoader__.load({
         })
       }
 
+      function resetTool(name) {
+        patch(next => { delete next.capabilities.items[name] })
+      }
+
       function toggleHidden(name) {
+        if (editing !== null && editing.name === name && !draft?.prompt.hidden.includes(name)) {
+          editSeqRef.current += 1
+          setEditing(null)
+        }
         patch(next => {
           const index = next.prompt.hidden.indexOf(name)
           if (index === -1) next.prompt.hidden.push(name)
@@ -389,12 +485,16 @@ window.__ModuleLoader__.load({
         if (base === null) return base
         if (editing === null || editing.loading === true || editing.error !== undefined) return clone(base)
         const next = clone(base)
+        if (!Object.hasOwn(next.prompt.overrides, editing.name) && editing.text === editing.initial) {
+          return next
+        }
         if (editing.text.trim().length === 0) delete next.prompt.overrides[editing.name]
         else next.prompt.overrides[editing.name] = editing.text
         return next
       }
 
       async function beginOverride(name) {
+        const seq = ++editSeqRef.current
         if (editing !== null && editing.name !== name) {
           setDraft(current => applyEditor(current))
         }
@@ -406,9 +506,11 @@ window.__ModuleLoader__.load({
         setEditing({ name, text: '', initial: '', loading: true })
         try {
           const result = await rpc('section', { name })
-          if (result?.ok !== true) throw new Error(result?.error?.message ?? t('loadFailed'))
+          if (seq !== editSeqRef.current) return
+          if (result?.ok !== true) throw new Error(formatRpcError(result?.error, tRef.current, 'loadFailed'))
           setEditing({ name, text: result.value.text, initial: result.value.text, loading: false })
         } catch (cause) {
+          if (seq !== editSeqRef.current) return
           setEditing({ name, text: '', initial: '', loading: false, error: cause instanceof Error ? cause.message : String(cause) })
         }
       }
@@ -424,12 +526,13 @@ window.__ModuleLoader__.load({
         setEditing(null)
       }
 
-      function appendProblem(value) {
+      function appendProblem(value, existingNames) {
         const names = new Set()
         for (const entry of value.prompt.append ?? []) {
           const name = typeof entry.name === 'string' ? entry.name.trim() : ''
           if (name.length === 0 || typeof entry.text !== 'string' || entry.text.trim().length === 0
             || !Number.isFinite(entry.order) || names.has(name)) return 'invalidAppend'
+          if (existingNames.has(name)) return 'appendConflict'
           names.add(name)
         }
         return null
@@ -437,19 +540,21 @@ window.__ModuleLoader__.load({
 
       async function save() {
         if (draft === null || saving) return
-        const candidate = applyEditor(draft)
-        if (appendProblem(candidate) !== null) {
-          setError(t(appendProblem(candidate)))
+        const candidate = normalizeCandidate(applyEditor(draft))
+        const problem = appendProblem(candidate, existingSectionSet)
+        if (problem !== null) {
+          setAppendTouched(true)
+          setError(t(problem))
           return
         }
         setSaving(true)
         setError(null)
         setNotice(null)
-        const confirm = async () => {
-          for (let attempt = 0; attempt < 4; attempt += 1) {
+        const confirm = async target => {
+          for (let attempt = 0; attempt < 6; attempt += 1) {
             try {
               const check = await rpc('snapshot')
-              if (check?.ok === true && sameConfig(check.value.config, candidate)) return check.value
+              if (check?.ok === true && sameConfig(check.value.config, target)) return check.value
             } catch { /* the plugin is restarting; retry */ }
             await sleep(250)
           }
@@ -457,32 +562,40 @@ window.__ModuleLoader__.load({
         }
         try {
           const result = await rpc('save', { config: candidate, expectedConfigHash: snapshot?.configHash })
+          if (!mountedRef.current) return
           if (result?.ok === true) {
             setSnapshot(current => current === null ? current : { ...current, config: result.value.config, configHash: result.value.configHash })
             setDraft(clone(result.value.config))
             setEditing(null)
-            const confirmed = await confirm()
+            setAppendTouched(false)
+            const confirmed = await confirm(result.value.config)
+            if (!mountedRef.current) return
             if (confirmed !== undefined) {
               setSnapshot(confirmed)
-              setNotice(t('saved'))
+              setNotice(tRef.current('saved'))
             } else {
-              setNotice(t('savedUnconfirmed'))
+              setNotice(tRef.current('savedUnconfirmed'))
             }
-          } else {
-            const confirmed = await confirm()
+          } else if (result?.error?.transport === true) {
+            const confirmed = await confirm(candidate)
+            if (!mountedRef.current) return
             if (confirmed !== undefined) {
               setSnapshot(confirmed)
               setDraft(clone(confirmed.config))
               setEditing(null)
-              setNotice(t('saved'))
+              setAppendTouched(false)
+              setNotice(tRef.current('saved'))
             } else {
-              throw new Error(result?.error?.message ?? t('saveFailed'))
+              throw new Error(formatRpcError(result?.error, tRef.current, 'saveFailed'))
             }
+          } else {
+            throw new Error(formatRpcError(result?.error, tRef.current, 'saveFailed'))
           }
         } catch (cause) {
+          if (!mountedRef.current) return
           setError(cause instanceof Error ? cause.message : String(cause))
         } finally {
-          setSaving(false)
+          if (mountedRef.current) setSaving(false)
         }
       }
 
@@ -497,6 +610,7 @@ window.__ModuleLoader__.load({
         return name.toLowerCase().includes(needle) || (row?.description ?? '').toLowerCase().includes(needle)
       })
       const rows = new Map((snapshot?.sections ?? []).map(section => [section.name, section]))
+      const existingSectionSet = new Set((snapshot?.sections ?? []).filter(section => section.appended !== true).map(section => section.name))
       const sectionNames = (snapshot === null || draft === null ? [] : union(
         snapshot.sections.filter(section => section.appended !== true).map(section => section.name),
         [...draft.prompt.hidden, ...Object.keys(draft.prompt.overrides)],
@@ -509,7 +623,19 @@ window.__ModuleLoader__.load({
         return left < right ? -1 : left > right ? 1 : 0
       })
       const stats = snapshot?.stats
-      const appendIssue = draft === null ? null : appendProblem(draft)
+      const draftHiddenTools = snapshot === null || draft === null ? (stats?.hiddenToolCount ?? 0)
+        : snapshot.tools.filter(tool => !tool.locked && effectiveTool(tool.name, tool).availability !== 'eager').length
+      const draftSummarizedTools = snapshot === null || draft === null ? (stats?.summarizedToolCount ?? 0)
+        : snapshot.tools.filter(tool => !tool.locked && effectiveTool(tool.name, tool).availability === 'eager' && effectiveTool(tool.name, tool).disclosure === 'summary').length
+      const draftPromptVisibleBytes = snapshot === null || draft === null ? (stats?.promptVisibleBytes ?? 0)
+        : snapshot.sections.filter(section => section.appended !== true).reduce((total, section) => {
+          if (draft.prompt.hidden.includes(section.name)) return total
+          if (Object.hasOwn(draft.prompt.overrides, section.name)) return total + byteLength(draft.prompt.overrides[section.name])
+          return total + (section.bytes ?? 0)
+        }, 0) + (draft.prompt.append ?? []).reduce((total, entry) => total + byteLength(entry.text), 0)
+      const toolHint = draftHiddenTools + ' ' + t('statHidden') + (draftSummarizedTools > 0 ? ' · ' + draftSummarizedTools + ' ' + t('statSummarized') : '')
+      const sdkHint = dirty ? t('recalcOnSave') : formatBytes(stats?.savedBytes ?? 0) + ' ' + t('savedLabel')
+      const appendIssue = draft === null ? null : appendProblem(draft, existingSectionSet)
       const saveBlocked = saving || appendIssue !== null
 
       function confirmDiscard() {
@@ -522,7 +648,7 @@ window.__ModuleLoader__.load({
           h('div', { style: { display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12 } },
             h('div', null, h('h2', null, t('title')), h('p', null, t('subtitle'))),
             h('button', {
-              type: 'button', className: 'curate-button', disabled: refreshing,
+              type: 'button', className: 'curate-button', disabled: refreshing || saving,
               onClick: () => { if (confirmDiscard()) void load() },
             }, t('refresh')))),
         status === 'ready' && snapshot?.observedAt != null
@@ -538,11 +664,11 @@ window.__ModuleLoader__.load({
         status === 'ready' && snapshot?.observedAt === null ? h('div', { className: 'curate-banner' }, t('noAssembly')) : null,
         status === 'ready' && stats !== undefined ? h('div', null,
           h('div', { className: 'curate-stats' },
-            h(Stat, { label: t('statTools'), value: String(stats.toolCount), hint: stats.hiddenToolCount + ' ' + t('statHidden') }),
-            h(Stat, { label: t('statSdk'), value: formatBytes(stats.visibleSdkBytes), hint: formatBytes(stats.savedBytes) + ' ' + t('savedLabel') }),
-            h(Stat, { label: t('statPrompt'), value: formatBytes(stats.promptVisibleBytes), hint: formatBytes(stats.promptBytes) + ' ' + t('bytes') })),
+            h(Stat, { label: t('statTools'), value: String(stats.toolCount), hint: toolHint }),
+            h(Stat, { label: t('statSdk'), value: formatBytes(stats.visibleSdkBytes), hint: sdkHint }),
+            h(Stat, { label: t('statPrompt'), value: formatBytes(draftPromptVisibleBytes), hint: formatBytes(stats.promptBytes) + ' ' + t('rawLabel') })),
           h('p', { className: 'curate-note' }, t('projected'))) : null,
-        status === 'ready' && draft !== null && snapshot?.observedAt != null ? h('section', { className: 'curate-card' },
+        status === 'ready' && draft !== null ? h('section', { className: 'curate-card' },
           h('div', { className: 'curate-head' }, h('h3', null, t('capabilities')), h('p', { className: 'curate-note' }, t('capabilitiesNote'))),
           h('p', { className: 'curate-note' }, t('bridgeNote')),
           h('div', { className: 'curate-actions', style: { justifyContent: 'flex-start', flexWrap: 'wrap' } },
@@ -550,7 +676,7 @@ window.__ModuleLoader__.load({
               h('select', {
                 className: 'curate-select', value: draft.capabilities.defaultAvailability,
                 onChange: event => patch(next => { next.capabilities.defaultAvailability = event.target.value }),
-              }, available.map(value => h('option', { key: value, value }, t(value))))),
+              }, available.map(value => h('option', { key: value, value }, t(AVAILABILITY_LABEL[value]))))),
             h('label', { className: 'curate-field' }, t('defaults') + ' · ' + t('disclosure'),
               h('select', {
                 className: 'curate-select', value: draft.capabilities.defaultDisclosure,
@@ -558,18 +684,22 @@ window.__ModuleLoader__.load({
               }, disclosed.map(value => h('option', { key: value, value }, t(value))))),
             h('label', { className: 'curate-field', style: { flex: '1 1 180px' } }, t('filter'),
               h('input', { className: 'curate-input', value: filter, onChange: event => setFilter(event.target.value) }))),
-          visibleTools.length === 0 ? h('div', { className: 'curate-empty' }, t('noTools')) : null,
-          visibleTools.map(name => h(ToolRow, {
-            key: name,
-            name,
-            row: snapshot.tools.find(tool => tool.name === name),
-            explicit: Object.hasOwn(draft.capabilities.items, name),
-            effective: effectiveTool(name),
-            onAvailability: (toolName, value) => setTool(toolName, 'availability', value),
-            onDisclosure: (toolName, value) => setTool(toolName, 'disclosure', value),
-            t,
-          }))) : null,
-        status === 'ready' && draft !== null && snapshot?.observedAt != null ? h('section', { className: 'curate-card' },
+          visibleTools.length === 0 ? h('div', { className: 'curate-empty' }, tools.length === 0 ? t('noTools') : t('noMatchingTools')) : null,
+          visibleTools.map(name => {
+            const row = snapshot.tools.find(tool => tool.name === name)
+            return h(ToolRow, {
+              key: name,
+              name,
+              row,
+              explicit: Object.hasOwn(draft.capabilities.items, name),
+              effective: effectiveTool(name, row),
+              onAvailability: (toolName, value) => setTool(toolName, 'availability', value),
+              onDisclosure: (toolName, value) => setTool(toolName, 'disclosure', value),
+              onReset: resetTool,
+              t,
+            })
+          })) : null,
+        status === 'ready' && draft !== null ? h('section', { className: 'curate-card' },
           h('div', { className: 'curate-head' }, h('h3', null, t('prompt')), h('p', { className: 'curate-note' }, t('promptNote'))),
           sectionNames.length === 0 ? h('div', { className: 'curate-empty' }, t('noSections')) : null,
           sectionNames.map(name => {
@@ -582,12 +712,12 @@ window.__ModuleLoader__.load({
                   h('span', { className: 'curate-name' }, name),
                   h('span', { className: 'curate-desc' },
                     (row === undefined ? t('notObserved') : row.order + ' · ' + formatBytes(row.bytes))
-                    + (hidden ? ' · ' + t('hide') : '')
-                    + (overridden ? ' · ' + t('override') : ''))),
+                    + (hidden ? ' · ' + t('hiddenState') : '')
+                    + (overridden ? ' · ' + t('overriddenState') : ''))),
                 h('div', { className: 'curate-actions' },
                   row?.locked === true ? h('span', { className: 'curate-chip' }, t('fixed')) : null,
                   h('button', {
-                    type: 'button', className: 'curate-button', disabled: row?.locked === true,
+                    type: 'button', className: 'curate-button', disabled: row?.locked === true && !hidden,
                     'aria-label': (hidden ? t('restore') : t('hide')) + ' ' + name,
                     onClick: () => toggleHidden(name),
                   }, hidden ? t('restore') : t('hide')),
@@ -603,45 +733,45 @@ window.__ModuleLoader__.load({
               editing !== null && editing.name === name ? h('div', { className: 'curate-append', style: { marginBottom: 8 } },
                 h('div', { className: 'curate-note' }, t('overrideFor') + ' ' + name),
                 editing.loading ? h('div', { className: 'curate-empty' }, t('loading')) : null,
-                h('textarea', {
+                !editing.loading && editing.error === undefined ? h('textarea', {
                   className: 'curate-textarea', value: editing.text,
                   'aria-label': t('overrideFor') + ' ' + name,
                   onChange: event => setEditing(current => current === null ? current : { ...current, text: event.target.value }),
-                }),
+                }) : null,
                 editing.error ? h('div', { className: 'curate-banner curate-banner-error' }, editing.error) : null,
                 h('div', { className: 'curate-actions' },
-                  h('button', { type: 'button', className: 'curate-button curate-button-primary', disabled: editing.loading || editing.error !== undefined, onClick: saveOverride }, t('save')),
-                  h('button', { type: 'button', className: 'curate-button', onClick: () => setEditing(null) }, t('discard')))) : null)
+                  editing.error !== undefined ? h('button', { type: 'button', className: 'curate-button', onClick: () => { void beginOverride(name) } }, t('retry')) : null,
+                  h('button', { type: 'button', className: 'curate-button curate-button-primary', disabled: editing.loading || editing.error !== undefined, onClick: saveOverride }, t('apply')),
+                  h('button', { type: 'button', className: 'curate-button', onClick: () => { editSeqRef.current += 1; setEditing(null) } }, t('cancel')))) : null)
           }),
           h('div', { className: 'curate-head' }, h('h3', null, t('appended'))),
           (draft.prompt.append ?? []).map((entry, index) => h(AppendEditor, {
             key: index, entry, index, t,
-            onChange: (at, change) => patch(next => { Object.assign(next.prompt.append[at], change) }),
+            onChange: (at, change) => { setAppendTouched(true); patch(next => { Object.assign(next.prompt.append[at], change) }) },
             onRemove: at => patch(next => { next.prompt.append.splice(at, 1) }),
           })),
           h('div', { className: 'curate-actions', style: { justifyContent: 'flex-start' } },
             h('button', {
               type: 'button', className: 'curate-button',
-              onClick: () => patch(next => {
+              onClick: () => { setAppendTouched(false); patch(next => {
                 let index = 1
                 while (next.prompt.append.some(entry => entry.name === 'curate:custom-' + index)) index += 1
                 next.prompt.append.push({ name: 'curate:custom-' + index, order: 9900, text: '' })
-              }),
+              }) },
             }, t('addSection'))),
-          appendIssue !== null ? h('p', { className: 'curate-banner curate-banner-error', role: 'alert' }, t(appendIssue)) : null,
+          appendTouched && appendIssue !== null ? h('p', { className: 'curate-banner curate-banner-error', role: 'alert' }, t(appendIssue)) : null,
           h('p', { className: 'curate-note' }, t('completeNote')),
           draft.prompt.hidden.includes('tools:sdk')
             ? h('p', { className: 'curate-banner curate-banner-error' }, t('sdkWarning'))
             : null,
           h('p', { className: 'curate-note' }, t('disclosureNote'))) : null,
-        dirty || editorDirty ? h('div', { className: 'curate-savebar' },
-          h('span', { role: 'status' }, error ?? t('unsaved')),
+        saving || dirty || editorDirty ? h('div', { className: 'curate-savebar' },
+          h('span', { role: 'status' }, saving ? t('saving') : (error ?? t('unsaved'))),
           h('div', { className: 'curate-actions' },
             h('button', {
               type: 'button', className: 'curate-button', disabled: saving,
-              onClick: () => { if (confirmDiscard()) { setDraft(clone(snapshot.config)); setNotice(null); setError(null); setEditing(null) } },
+              onClick: () => { if (confirmDiscard()) { setDraft(clone(snapshot.config)); setNotice(null); setError(null); setEditing(null); setAppendTouched(false) } },
             }, t('discard')),
-            h('button', { type: 'button', className: 'curate-button', disabled: refreshing, onClick: () => { if (confirmDiscard()) void load() } }, t('refresh')),
             h('button', { type: 'button', className: 'curate-button curate-button-primary', disabled: saveBlocked, onClick: () => { void save() } }, saving ? t('saving') : t('save')))) : null)
     }
 
@@ -657,7 +787,7 @@ window.__ModuleLoader__.load({
           order: 60,
           label: () => t('nav'),
           locale: NS,
-          inject: () => ({ t, rpc }),
+          inject: () => ({ rpc }),
         }, CurateSection))
         ctx.slots.inject('settings.section.icon', () => ctx.slots.register({
           name: 'settings.section.icon', id: 'curate', locale: NS,

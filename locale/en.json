@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Curate",
-    "description": "Trim or rewrite system prompt sections and disclose program capabilities on demand in the official PTC environment.",
+    "description": "Trim or rewrite PTC system prompt sections and disclose program bindings on demand from Settings → Curate. Hiding controls disclosure, not authorization.",
     "detail": "docs/DETAIL.md"
   }
 }
