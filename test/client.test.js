@@ -475,3 +475,83 @@ test('CurateSection supports source grouping, batch tier edits, byte sorting, st
   assert.equal(defaultSelect.props.value, 'on-demand')
   assert.equal(afterPreset.includes(en.disclosureNote), false)
 })
+
+test('CurateSection supports read-only section preview, empty section folding, single-layer editing, semantic append placement, and tool hints', async () => {
+  const harness = createReactHarness()
+  const plugin = loadClient(harness.React)
+  let sectionFetches = 0
+  const promptSnap = {
+    ...SAMPLE_SNAPSHOT,
+    config: {
+      prompt: { hidden: [], overrides: {}, append: [] },
+      capabilities: { defaultAvailability: 'on-demand', defaultDisclosure: 'full', items: {} },
+    },
+    sections: [
+      { name: 'harness:identity', order: -1000, bytes: 48, hidden: false, overridden: false, appended: false, locked: false },
+      { name: 'plan:policy', order: 500, bytes: 0, hidden: false, overridden: false, appended: false, locked: false },
+      { name: 'mcp:rea', order: 3100, bytes: 973, hidden: false, overridden: false, appended: false, locked: false },
+      { name: 'tools:sdk', order: 5000, bytes: 2048, hidden: false, overridden: false, appended: false, locked: true },
+    ],
+    tools: [
+      { name: 'mcp__rea__open', description: 'Open', availability: 'on-demand', disclosure: 'full', bytes: 1000, fullBytes: 1000, summaryBytes: 900, group: { id: 'mcp:rea', kind: 'mcp', server: 'rea', shortName: 'open' }, locked: false },
+    ],
+  }
+  const { ctx, registrations, dictionaries } = createClientContext(async (operation, payload) => {
+    if (operation === 'snapshot') return { ok: true, value: { ok: true, value: promptSnap } }
+    if (operation === 'section') {
+      sectionFetches += 1
+      return { ok: true, value: { ok: true, value: { name: payload.name, text: 'RAW:' + payload.name } } }
+    }
+    return { ok: true, value: { ok: true, value: {} } }
+  })
+  plugin.apply(ctx)
+  const section = registrations.find(entry => entry.options.name === 'settings.section')
+  const { rpc } = section.options.inject()
+  const en = dictionaries[0].copy.en
+  const zh = dictionaries[0].copy.zh
+  const t = key => { assert.ok(Object.hasOwn(en, key), 'missing EN: ' + key); assert.ok(Object.hasOwn(zh, key), 'missing ZH: ' + key); return en[key] }
+
+  harness.render(section.component, { t, rpc })
+  await new Promise(resolve => setTimeout(resolve, 20))
+  const tab = flattenNodes(harness.getTree()).find(n => n && typeof n === 'object' && n.props?.id === 'curate-tab-prompt')
+  tab.props.onClick()
+  const promptNodes = flattenNodes(harness.getTree())
+
+  // 0 B section folded by default; passive hint shown for mcp:rea
+  assert.equal(promptNodes.includes('▸ plan:policy'), false)
+  assert.ok(promptNodes.includes('Show empty sections (1)'))
+  assert.ok(promptNodes.includes('Tools on demand'))
+
+  // Preview locked tools:sdk works in read-only mode without dirtying draft
+  const previewSdk = promptNodes.find(n => n && typeof n === 'object' && n.type === 'button' && n.props?.['aria-label'] === 'Preview tools:sdk')
+  assert.ok(previewSdk)
+  previewSdk.props.onClick()
+  await new Promise(resolve => setTimeout(resolve, 20))
+  const afterSdkPreview = flattenNodes(harness.getTree())
+  assert.ok(afterSdkPreview.includes('RAW:tools:sdk'))
+  assert.equal(afterSdkPreview.some(n => n && typeof n === 'object' && n.props?.className === 'curate-savebar'), false)
+  assert.equal(sectionFetches, 1)
+
+  // Single-layer edit syncs straight to draft with no competing primary Apply button
+  const editIdentity = afterSdkPreview.find(n => n && typeof n === 'object' && n.type === 'button' && n.props?.['aria-label'] === 'Edit text harness:identity')
+  editIdentity.props.onClick()
+  await new Promise(resolve => setTimeout(resolve, 20))
+  const editingNodes = flattenNodes(harness.getTree())
+  assert.equal(editingNodes.some(n => n && typeof n === 'object' && n.type === 'button' && n.props?.className?.includes('curate-button-primary') && flattenNodes(n).includes('Apply')), false)
+  const textarea = editingNodes.find(n => n && typeof n === 'object' && n.type === 'textarea')
+  textarea.props.onChange({ target: { value: 'Custom identity text' } })
+  const afterEdit = flattenNodes(harness.getTree())
+  assert.ok(afterEdit.some(n => n && typeof n === 'object' && n.props?.className === 'curate-savebar'))
+
+  // Add appended section and move it to 'start' (order 100) via semantic placement selector
+  const addBtn = afterEdit.find(n => n && typeof n === 'object' && n.type === 'button' && n.children?.includes('Add section'))
+  addBtn.props.onClick()
+  const afterAdd = flattenNodes(harness.getTree())
+  const placementSelect = afterAdd.find(n => n && typeof n === 'object' && n.type === 'select' && n.props?.['aria-label'] === 'Placement curate:custom-1')
+  assert.ok(placementSelect)
+  assert.equal(placementSelect.props.value, 'end')
+  placementSelect.props.onChange({ target: { value: 'start' } })
+  const afterMove = flattenNodes(harness.getTree())
+  const orderInput = afterMove.find(n => n && typeof n === 'object' && n.type === 'input' && n.props?.type === 'number')
+  assert.equal(orderInput.props.value, 100)
+})

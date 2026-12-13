@@ -79,6 +79,23 @@ window.__ModuleLoader__.load({
       filteredBatchPrefix: 'Matching',
       filteredBatchAction: 'Set matched…',
       toolTierLabel: 'Exposure for',
+      previewSection: 'Preview',
+      closePreview: 'Hide preview',
+      doneEditing: 'Done editing',
+      viewOriginal: 'View original',
+      viewOverride: 'View override',
+      previewTruncated: 'Preview truncated to first 8,000 characters',
+      emptySectionText: '(empty section)',
+      showEmptySections: 'Show empty sections',
+      hideEmptySections: 'Hide empty sections',
+      placement: 'Placement',
+      placeStart: 'Top instructions (100)',
+      placeBeforeTools: 'Before tools (4500)',
+      placeEnd: 'End of prompt (9900)',
+      placeCustom: 'Custom order',
+      toolsOnDemandHint: 'Tools on demand',
+      toolsDisabledHint: 'Tools disabled',
+      advancedNotes: 'Notes & limits',
       custom: 'Custom',
       confirmDiscard: 'Discard unsaved changes?',
       savedUnconfirmed: 'Saved, but the new snapshot has not loaded yet. Select Refresh snapshot to confirm.',
@@ -192,6 +209,23 @@ window.__ModuleLoader__.load({
       filteredBatchPrefix: '当前匹配',
       filteredBatchAction: '批量设为…',
       toolTierLabel: '暴露档位：',
+      previewSection: '查看',
+      closePreview: '收起',
+      doneEditing: '完成编辑',
+      viewOriginal: '查看原文',
+      viewOverride: '查看覆盖文本',
+      previewTruncated: '已截断预览，仅展示前 8,000 字符',
+      emptySectionText: '（空段落）',
+      showEmptySections: '显示空段落',
+      hideEmptySections: '收起空段落',
+      placement: '插入位置',
+      placeStart: '开头指令区 (100)',
+      placeBeforeTools: '工具说明之前 (4500)',
+      placeEnd: '系统提示词末尾 (9900)',
+      placeCustom: '自定义顺序',
+      toolsOnDemandHint: '对应工具已按需',
+      toolsDisabledHint: '对应工具已禁用',
+      advancedNotes: '限制说明',
       custom: '自定义',
       confirmDiscard: '放弃未保存的改动？',
       savedUnconfirmed: '已保存，但新快照尚未取回。点击“刷新快照”确认最新状态。',
@@ -261,6 +295,34 @@ window.__ModuleLoader__.load({
     const TIERS = ['eager:full', 'eager:summary', 'on-demand', 'disabled']
     const TIER_LABEL = { 'eager:full': 'tierFull', 'eager:summary': 'tierSummary', 'on-demand': 'tierOnDemand', disabled: 'tierDisabled' }
     const CORE_BUILTIN_TOOLS = new Set(['read', 'write', 'edit', 'apply_patch', 'bash', 'glob', 'grep'])
+    const PREVIEW_CHAR_LIMIT = 8000
+    const PLACEMENT_PRESETS = [
+      { id: 'start', order: 100, labelKey: 'placeStart' },
+      { id: 'before-tools', order: 4500, labelKey: 'placeBeforeTools' },
+      { id: 'end', order: 9900, labelKey: 'placeEnd' },
+    ]
+
+    function placementForOrder(order) {
+      const match = PLACEMENT_PRESETS.find(preset => preset.order === order)
+      return match !== undefined ? match.id : 'custom'
+    }
+
+    function promptToolHint(sectionName, snapshotTools, effectiveTool, t) {
+      if (typeof sectionName !== 'string' || !Array.isArray(snapshotTools) || snapshotTools.length === 0) return null
+      let matched = []
+      if (sectionName.startsWith('mcp:')) {
+        const server = sectionName.slice(4)
+        matched = snapshotTools.filter(tool => !tool.locked && classifyGroup(tool.name, tool).id === 'mcp:' + server)
+      } else if (sectionName.startsWith('tool:')) {
+        const target = sectionName.slice(5)
+        matched = snapshotTools.filter(tool => !tool.locked && tool.name === target)
+      }
+      if (matched.length === 0) return null
+      const availabilities = matched.map(tool => effectiveTool(tool.name, tool).availability)
+      if (availabilities.every(a => a === 'disabled')) return t('toolsDisabledHint')
+      if (availabilities.every(a => a !== 'eager')) return t('toolsOnDemandHint')
+      return null
+    }
 
     function toTier(availability, disclosure) {
       if (availability === 'disabled') return 'disabled'
@@ -421,6 +483,11 @@ window.__ModuleLoader__.load({
 
     function normalizeCandidate(value) {
       const next = clone(value)
+      if (next.prompt?.overrides && typeof next.prompt.overrides === 'object') {
+        for (const [key, text] of Object.entries(next.prompt.overrides)) {
+          if (typeof text !== 'string' || text.trim().length === 0) delete next.prompt.overrides[key]
+        }
+      }
       if (Array.isArray(next.prompt?.append)) {
         next.prompt.append = next.prompt.append.map(entry => ({
           name: typeof entry.name === 'string' ? entry.name.trim() : '',
@@ -550,8 +617,15 @@ window.__ModuleLoader__.load({
         '.curate-banner-success{border-color:var(--dsw-alias-state-success-primary);color:var(--dsw-alias-state-success-primary)}',
         '.curate-savebar{position:sticky;bottom:0;z-index:2;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px 12px;padding:10px 12px;border:1px solid var(--dsw-alias-border-l2);border-radius:10px;background:var(--dsw-alias-bg-layer-3)}',
         '.curate-field{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--dsw-alias-label-tertiary)}',
-        '.curate-grid{display:grid;grid-template-columns:minmax(120px,1fr) 100px;gap:8px}',
+        '.curate-grid{display:grid;grid-template-columns:minmax(110px,1fr) minmax(130px,auto) 82px;gap:8px}',
         '.curate-append{border:1px dashed var(--dsw-alias-border-l3);border-radius:10px;padding:12px;display:flex;flex-direction:column;gap:8px}',
+        '.curate-preview-box{border:1px solid var(--dsw-alias-border-l2);border-radius:10px;padding:10px 12px;margin-bottom:8px;background:var(--dsw-alias-bg-layer-3);display:flex;flex-direction:column;gap:8px}',
+        '.curate-pre{margin:0;max-height:240px;overflow:auto;white-space:pre-wrap;word-break:break-word;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;line-height:1.5;color:var(--dsw-alias-label-primary)}',
+        '.curate-section-trigger{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px;border:none;background:transparent;padding:0;text-align:left;cursor:pointer;color:inherit}',
+        '.curate-section-trigger:focus-visible{outline:2px solid var(--dsw-alias-button-primary-fill);outline-offset:2px;border-radius:4px}',
+        '.curate-details{font-size:12px;color:var(--dsw-alias-label-tertiary)}',
+        '.curate-details summary{cursor:pointer;user-select:none}',
+        '.curate-details p{margin:6px 0 0}',
         '.curate-empty{color:var(--dsw-alias-label-tertiary);font-size:13px;padding:8px 0}',
       ].join('\n'))
     }
@@ -614,15 +688,27 @@ window.__ModuleLoader__.load({
     }
 
     function AppendEditor({ entry, index, onChange, onRemove, t }) {
+      const placement = placementForOrder(entry.order)
       return h('div', { className: 'curate-append' },
         h('div', { className: 'curate-grid' },
           h('label', { className: 'curate-field' }, t('name'),
             h('input', { className: 'curate-input', value: entry.name, onChange: event => onChange(index, { name: event.target.value }) })),
+          h('label', { className: 'curate-field' }, t('placement'),
+            h('select', {
+              className: 'curate-select', value: placement, 'aria-label': t('placement') + ' ' + entry.name,
+              onChange: event => {
+                const preset = PLACEMENT_PRESETS.find(item => item.id === event.target.value)
+                if (preset !== undefined) onChange(index, { order: preset.order })
+              },
+            },
+              PLACEMENT_PRESETS.map(preset => h('option', { key: preset.id, value: preset.id }, t(preset.labelKey))),
+              h('option', { value: 'custom' }, t('placeCustom')))),
           h('label', { className: 'curate-field' }, t('order'),
             h('input', { className: 'curate-input', type: 'number', value: Number.isFinite(entry.order) ? entry.order : '', onChange: event => onChange(index, { order: event.target.value === '' ? Number.NaN : Number(event.target.value) }) }))),
         h('label', { className: 'curate-field' }, t('text'),
           h('textarea', { className: 'curate-textarea', value: entry.text, onChange: event => onChange(index, { text: event.target.value }) })),
         h('div', { className: 'curate-actions' },
+          h('span', { className: 'curate-chip' }, t('appended') + ' · ' + formatBytes(byteLength(entry.text))),
           h('button', { type: 'button', className: 'curate-button', onClick: () => onRemove(index) }, t('remove'))))
     }
 
@@ -636,7 +722,9 @@ window.__ModuleLoader__.load({
       const [notice, setNotice] = React.useState(null)
       const [saving, setSaving] = React.useState(false)
       const [filter, setFilter] = React.useState('')
-      const [editing, setEditing] = React.useState(null)
+      const [sectionPanel, setSectionPanel] = React.useState(null)
+      const [sectionCache, setSectionCache] = React.useState({})
+      const [showEmptySections, setShowEmptySections] = React.useState(false)
       const [appendTouched, setAppendTouched] = React.useState(false)
       const [activeTab, setActiveTab] = React.useState('capabilities')
       const [sortMode, setSortMode] = React.useState('bytes')
@@ -662,6 +750,8 @@ window.__ModuleLoader__.load({
           }
           setSnapshot(value)
           setDraft(clone(value.config))
+          setSectionPanel(null)
+          setSectionCache({})
           setAppendTouched(false)
           setStatus('ready')
         } catch (cause) {
@@ -680,8 +770,7 @@ window.__ModuleLoader__.load({
       }, [load])
 
       const dirty = snapshot !== null && draft !== null && !sameConfig(draft, snapshot.config)
-      const editorDirty = editing !== null && editing.loading !== true && editing.error === undefined
-        && editing.text !== editing.initial
+      const editorDirty = false
 
       function patch(mutator) {
         setDraft(current => {
@@ -763,9 +852,8 @@ window.__ModuleLoader__.load({
       }
 
       function toggleHidden(name) {
-        if (editing !== null && editing.name === name && !draft?.prompt.hidden.includes(name)) {
-          editSeqRef.current += 1
-          setEditing(null)
+        if (sectionPanel !== null && sectionPanel.name === name && sectionPanel.mode === 'edit' && !draft?.prompt.hidden.includes(name)) {
+          setSectionPanel({ name, mode: 'preview', showRaw: false })
         }
         patch(next => {
           const index = next.prompt.hidden.indexOf(name)
@@ -774,49 +862,51 @@ window.__ModuleLoader__.load({
         })
       }
 
-      function applyEditor(base) {
-        if (base === null) return base
-        if (editing === null || editing.loading === true || editing.error !== undefined) return clone(base)
-        const next = clone(base)
-        if (!Object.hasOwn(next.prompt.overrides, editing.name) && editing.text === editing.initial) {
-          return next
-        }
-        if (editing.text.trim().length === 0) delete next.prompt.overrides[editing.name]
-        else next.prompt.overrides[editing.name] = editing.text
-        return next
-      }
-
-      async function beginOverride(name) {
+      async function fetchSectionText(name) {
+        const cached = sectionCache[name]
+        if (cached?.text !== undefined) return cached.text
         const seq = ++editSeqRef.current
-        if (editing !== null && editing.name !== name) {
-          setDraft(current => applyEditor(current))
-        }
-        const existing = draft?.prompt.overrides?.[name]
-        if (typeof existing === 'string') {
-          setEditing({ name, text: existing, initial: existing, loading: false })
-          return
-        }
-        setEditing({ name, text: '', initial: '', loading: true })
+        setSectionCache(current => ({ ...current, [name]: { loading: true } }))
         try {
           const result = await rpc('section', { name })
-          if (seq !== editSeqRef.current) return
+          if (seq !== editSeqRef.current || !mountedRef.current) return undefined
           if (result?.ok !== true) throw new Error(formatRpcError(result?.error, tRef.current, 'loadFailed'))
-          setEditing({ name, text: result.value.text, initial: result.value.text, loading: false })
+          setSectionCache(current => ({ ...current, [name]: { loading: false, text: result.value.text } }))
+          return result.value.text
         } catch (cause) {
-          if (seq !== editSeqRef.current) return
-          setEditing({ name, text: '', initial: '', loading: false, error: cause instanceof Error ? cause.message : String(cause) })
+          if (seq !== editSeqRef.current || !mountedRef.current) return undefined
+          setSectionCache(current => ({ ...current, [name]: { loading: false, error: cause instanceof Error ? cause.message : String(cause) } }))
+          return undefined
         }
       }
 
-      function saveOverride() {
-        if (editing === null) return
-        setDraft(current => applyEditor(current))
-        setEditing(null)
+      function togglePreviewSection(name, observed) {
+        if (sectionPanel !== null && sectionPanel.name === name) {
+          setSectionPanel(null)
+          return
+        }
+        setSectionPanel({ name, mode: 'preview', showRaw: false })
+        if (observed) void fetchSectionText(name)
+      }
+
+      function beginOverride(name, observed) {
+        setSectionPanel({ name, mode: 'edit', showRaw: false })
+        if (observed && sectionCache[name]?.text === undefined) void fetchSectionText(name)
+      }
+
+      function updateOverrideText(name, value) {
+        const rawText = sectionCache[name]?.text
+        patch(next => {
+          if (rawText !== undefined && value === rawText) delete next.prompt.overrides[name]
+          else next.prompt.overrides[name] = value
+        })
       }
 
       function resetOverride(name) {
         patch(next => { delete next.prompt.overrides[name] })
-        setEditing(null)
+        if (sectionPanel !== null && sectionPanel.name === name && sectionPanel.mode === 'edit') {
+          setSectionPanel({ name, mode: 'preview', showRaw: false })
+        }
       }
 
       function appendProblem(value, existingNames) {
@@ -833,7 +923,7 @@ window.__ModuleLoader__.load({
 
       async function save() {
         if (draft === null || saving) return
-        const candidate = normalizeCandidate(applyEditor(draft))
+        const candidate = normalizeCandidate(draft)
         const problem = appendProblem(candidate, existingSectionSet)
         if (problem !== null) {
           setAppendTouched(true)
@@ -859,7 +949,7 @@ window.__ModuleLoader__.load({
           if (result?.ok === true) {
             setSnapshot(current => current === null ? current : { ...current, config: result.value.config, configHash: result.value.configHash })
             setDraft(clone(result.value.config))
-            setEditing(null)
+            setSectionPanel(null)
             setAppendTouched(false)
             const confirmed = await confirm(result.value.config)
             if (!mountedRef.current) return
@@ -875,7 +965,7 @@ window.__ModuleLoader__.load({
             if (confirmed !== undefined) {
               setSnapshot(confirmed)
               setDraft(clone(confirmed.config))
-              setEditing(null)
+              setSectionPanel(null)
               setAppendTouched(false)
               setNotice(tRef.current('saved'))
             } else {
@@ -979,6 +1069,35 @@ window.__ModuleLoader__.load({
         if (leftRow !== undefined) return -1
         if (rightRow !== undefined) return 1
         return left < right ? -1 : left > right ? 1 : 0
+      })
+      const emptySectionNames = []
+      const activeSectionNames = []
+      for (const name of sectionNames) {
+        const row = rows.get(name)
+        const hidden = draft?.prompt.hidden.includes(name) === true
+        const overridden = draft !== null && Object.hasOwn(draft.prompt.overrides, name)
+        if (row !== undefined && row.bytes === 0 && !hidden && !overridden) emptySectionNames.push(name)
+        else activeSectionNames.push(name)
+      }
+      const timelineItems = [
+        ...activeSectionNames.map(name => ({
+          kind: 'section',
+          key: 'sec:' + name,
+          name,
+          order: rows.get(name)?.order ?? Number.MAX_SAFE_INTEGER,
+        })),
+        ...(draft?.prompt.append ?? []).map((entry, index) => ({
+          kind: 'append',
+          key: 'app:' + index,
+          entry,
+          index,
+          name: entry.name,
+          order: Number.isFinite(entry.order) ? entry.order : 9900,
+        })),
+      ].sort((a, b) => {
+        if (a.order !== b.order) return a.order - b.order
+        if (a.kind !== b.kind) return a.kind === 'section' ? -1 : 1
+        return a.name < b.name ? -1 : a.name > b.name ? 1 : 0
       })
       const budget = snapshot === null ? null : estimateBudget(snapshot, draft, effectiveTool, dirty || editorDirty)
       const customToolCount = draft === null ? 0 : Object.keys(draft.capabilities.items).length
@@ -1134,57 +1253,8 @@ window.__ModuleLoader__.load({
         status === 'ready' && draft !== null && activeTab === 'prompt' ? h('section', {
           className: 'curate-card', role: 'tabpanel', id: 'curate-panel-prompt', 'aria-labelledby': 'curate-tab-prompt',
         },
-          h('div', { className: 'curate-head' }, h('h3', null, t('prompt')), h('p', { className: 'curate-note' }, t('promptNote'))),
-          sectionNames.length === 0 ? h('div', { className: 'curate-empty' }, t('noSections')) : null,
-          sectionNames.map(name => {
-            const row = rows.get(name)
-            const hidden = draft.prompt.hidden.includes(name)
-            const overridden = Object.hasOwn(draft.prompt.overrides, name)
-            return h('div', { key: name },
-              h('div', { className: 'curate-row' },
-                h('div', { className: 'curate-main' },
-                  h('span', { className: 'curate-name' }, name),
-                  h('span', { className: 'curate-desc' },
-                    (row === undefined ? t('notObserved') : row.order + ' · ' + formatBytes(row.bytes))
-                    + (hidden ? ' · ' + t('hiddenState') : '')
-                    + (overridden ? ' · ' + t('overriddenState') : ''))),
-                h('div', { className: 'curate-actions' },
-                  row?.locked === true ? h('span', { className: 'curate-chip' }, t('fixed')) : null,
-                  h('button', {
-                    type: 'button', className: 'curate-button', disabled: row?.locked === true && !hidden,
-                    'aria-label': (hidden ? t('restore') : t('hide')) + ' ' + name,
-                    onClick: () => toggleHidden(name),
-                  }, hidden ? t('restore') : t('hide')),
-                  h('button', {
-                    type: 'button', className: 'curate-button', disabled: hidden || row?.locked === true,
-                    'aria-label': t('editOverride') + ' ' + name,
-                    onClick: () => { void beginOverride(name) },
-                  }, t('editOverride')),
-                  overridden ? h('button', {
-                    type: 'button', className: 'curate-button', 'aria-label': t('resetOverride') + ' ' + name,
-                    onClick: () => resetOverride(name),
-                  }, t('resetOverride')) : null)),
-              editing !== null && editing.name === name ? h('div', { className: 'curate-append', style: { marginBottom: 8 } },
-                h('div', { className: 'curate-note' }, t('overrideFor') + ' ' + name),
-                editing.loading ? h('div', { className: 'curate-empty' }, t('loading')) : null,
-                !editing.loading && editing.error === undefined ? h('textarea', {
-                  className: 'curate-textarea', value: editing.text,
-                  'aria-label': t('overrideFor') + ' ' + name,
-                  onChange: event => setEditing(current => current === null ? current : { ...current, text: event.target.value }),
-                }) : null,
-                editing.error ? h('div', { className: 'curate-banner curate-banner-error' }, editing.error) : null,
-                h('div', { className: 'curate-actions' },
-                  editing.error !== undefined ? h('button', { type: 'button', className: 'curate-button', onClick: () => { void beginOverride(name) } }, t('retry')) : null,
-                  h('button', { type: 'button', className: 'curate-button curate-button-primary', disabled: editing.loading || editing.error !== undefined, onClick: saveOverride }, t('apply')),
-                  h('button', { type: 'button', className: 'curate-button', onClick: () => { editSeqRef.current += 1; setEditing(null) } }, t('cancel')))) : null)
-          }),
-          h('div', { className: 'curate-head' }, h('h3', null, t('appended'))),
-          (draft.prompt.append ?? []).map((entry, index) => h(AppendEditor, {
-            key: index, entry, index, t,
-            onChange: (at, change) => { setAppendTouched(true); patch(next => { Object.assign(next.prompt.append[at], change) }) },
-            onRemove: at => patch(next => { next.prompt.append.splice(at, 1) }),
-          })),
-          h('div', { className: 'curate-actions', style: { justifyContent: 'flex-start' } },
+          h('div', { className: 'curate-top' },
+            h('div', { className: 'curate-head' }, h('h3', null, t('prompt')), h('p', { className: 'curate-note' }, t('promptNote'))),
             h('button', {
               type: 'button', className: 'curate-button',
               onClick: () => { setAppendTouched(false); patch(next => {
@@ -1193,17 +1263,130 @@ window.__ModuleLoader__.load({
                 next.prompt.append.push({ name: 'curate:custom-' + index, order: 9900, text: '' })
               }) },
             }, t('addSection'))),
-          appendTouched && appendIssue !== null ? h('p', { className: 'curate-banner curate-banner-error', role: 'alert' }, t(appendIssue)) : null,
-          h('p', { className: 'curate-note' }, t('completeNote')),
           draft.prompt.hidden.includes('tools:sdk')
             ? h('p', { className: 'curate-banner curate-banner-error' }, t('sdkWarning'))
-            : null) : null,
+            : null,
+          appendTouched && appendIssue !== null ? h('p', { className: 'curate-banner curate-banner-error', role: 'alert' }, t(appendIssue)) : null,
+          timelineItems.length === 0 && emptySectionNames.length === 0 ? h('div', { className: 'curate-empty' }, t('noSections')) : null,
+          timelineItems.map(item => {
+            if (item.kind === 'append') {
+              return h('div', { key: item.key, style: { paddingTop: 8, borderTop: '1px solid var(--dsw-alias-border-l2)' } },
+                h(AppendEditor, {
+                  entry: item.entry, index: item.index, t,
+                  onChange: (at, change) => { setAppendTouched(true); patch(next => { Object.assign(next.prompt.append[at], change) }) },
+                  onRemove: at => patch(next => { next.prompt.append.splice(at, 1) }),
+                }))
+            }
+            const name = item.name
+            const row = rows.get(name)
+            const observed = row !== undefined
+            const hidden = draft.prompt.hidden.includes(name)
+            const overridden = Object.hasOwn(draft.prompt.overrides, name)
+            const isOpen = sectionPanel !== null && sectionPanel.name === name
+            const isEditing = isOpen && sectionPanel.mode === 'edit'
+            const cached = sectionCache[name]
+            const toolHint = promptToolHint(name, snapshot?.tools ?? [], effectiveTool, t)
+            const activeText = overridden && !(isOpen && sectionPanel.showRaw) ? draft.prompt.overrides[name] : cached?.text
+            const displayBytes = overridden ? byteLength(draft.prompt.overrides[name]) : row?.bytes
+            const truncated = typeof activeText === 'string' && activeText.length > PREVIEW_CHAR_LIMIT
+            return h('div', { key: item.key },
+              h('div', { className: 'curate-row' },
+                h('button', {
+                  type: 'button', className: 'curate-section-trigger',
+                  'aria-expanded': isOpen ? 'true' : 'false',
+                  onClick: () => togglePreviewSection(name, observed),
+                },
+                  h('span', { className: 'curate-name', title: name }, (isOpen ? '▾ ' : '▸ ') + name),
+                  h('span', { className: 'curate-desc' },
+                    (row === undefined ? t('notObserved') : row.order + ' · ' + formatBytes(displayBytes))
+                    + (hidden ? ' · ' + t('hiddenState') : '')
+                    + (overridden ? ' · ' + t('overriddenState') : ''))),
+                h('div', { className: 'curate-actions' },
+                  toolHint !== null ? h('span', { className: 'curate-chip' }, toolHint) : null,
+                  row?.locked === true ? h('span', { className: 'curate-chip' }, t('fixed')) : null,
+                  h('button', {
+                    type: 'button', className: 'curate-button',
+                    'aria-label': (isOpen ? t('closePreview') : t('previewSection')) + ' ' + name,
+                    onClick: () => togglePreviewSection(name, observed),
+                  }, isOpen ? t('closePreview') : t('previewSection')),
+                  h('button', {
+                    type: 'button', className: 'curate-button', disabled: row?.locked === true && !hidden,
+                    'aria-label': (hidden ? t('restore') : t('hide')) + ' ' + name,
+                    onClick: () => toggleHidden(name),
+                  }, hidden ? t('restore') : t('hide')),
+                  h('button', {
+                    type: 'button', className: 'curate-button', disabled: hidden || row?.locked === true,
+                    'aria-label': t('editOverride') + ' ' + name,
+                    onClick: () => beginOverride(name, observed),
+                  }, t('editOverride')),
+                  overridden ? h('button', {
+                    type: 'button', className: 'curate-button', 'aria-label': t('resetOverride') + ' ' + name,
+                    onClick: () => resetOverride(name),
+                  }, t('resetOverride')) : null)),
+              isOpen ? h('div', { className: 'curate-preview-box' },
+                cached?.loading && !(overridden && !sectionPanel.showRaw) ? h('div', { className: 'curate-empty' }, t('loading')) : null,
+                cached?.error && !(overridden && !sectionPanel.showRaw) ? h('div', { className: 'curate-banner curate-banner-error' },
+                  h('div', null, cached.error),
+                  h('div', { style: { marginTop: 6 } },
+                    h('button', { type: 'button', className: 'curate-button', onClick: () => { void fetchSectionText(name) } }, t('retry')))) : null,
+                isEditing && !(cached?.loading && !overridden) && !(cached?.error && !overridden)
+                  ? h('div', { style: { display: 'flex', flexDirection: 'column', gap: 8 } },
+                      h('textarea', {
+                        className: 'curate-textarea',
+                        value: overridden ? draft.prompt.overrides[name] : (cached?.text ?? ''),
+                        'aria-label': t('overrideFor') + ' ' + name,
+                        onChange: event => updateOverrideText(name, event.target.value),
+                      }),
+                      h('div', { className: 'curate-actions' },
+                        h('button', { type: 'button', className: 'curate-button', onClick: () => setSectionPanel({ name, mode: 'preview', showRaw: false }) }, t('doneEditing')),
+                        overridden ? h('button', { type: 'button', className: 'curate-button', onClick: () => resetOverride(name) }, t('resetOverride')) : null))
+                  : null,
+                !isEditing && typeof activeText === 'string'
+                  ? h('div', { style: { display: 'flex', flexDirection: 'column', gap: 6 } },
+                      h('pre', { className: 'curate-pre' },
+                        activeText.length === 0 ? t('emptySectionText') : (truncated ? activeText.slice(0, PREVIEW_CHAR_LIMIT) + '…' : activeText)),
+                      truncated ? h('span', { className: 'curate-note' }, t('previewTruncated') + ' (' + activeText.length + ')') : null,
+                      h('div', { className: 'curate-actions' },
+                        overridden && observed ? h('button', {
+                          type: 'button', className: 'curate-button',
+                          onClick: () => {
+                            const nextRaw = !sectionPanel.showRaw
+                            setSectionPanel({ name, mode: 'preview', showRaw: nextRaw })
+                            if (nextRaw && sectionCache[name]?.text === undefined) void fetchSectionText(name)
+                          },
+                        }, sectionPanel.showRaw ? t('viewOverride') : t('viewOriginal')) : null,
+                        !hidden && row?.locked !== true ? h('button', {
+                          type: 'button', className: 'curate-button',
+                          onClick: () => beginOverride(name, observed),
+                        }, t('editOverride')) : null))
+                  : null) : null)
+          }),
+          emptySectionNames.length > 0 ? h('div', { style: { display: 'flex', flexDirection: 'column', gap: 4 } },
+            h('div', { className: 'curate-actions', style: { justifyContent: 'flex-start' } },
+              h('button', {
+                type: 'button', className: 'curate-button',
+                'aria-expanded': showEmptySections ? 'true' : 'false',
+                onClick: () => setShowEmptySections(v => !v),
+              }, (showEmptySections ? t('hideEmptySections') : t('showEmptySections')) + ' (' + emptySectionNames.length + ')')),
+            showEmptySections ? emptySectionNames.map(name => {
+              const row = rows.get(name)
+              return h('div', { key: name, className: 'curate-row' },
+                h('div', { className: 'curate-main' },
+                  h('span', { className: 'curate-name' }, name),
+                  h('span', { className: 'curate-desc' }, row.order + ' · 0 B')),
+                h('div', { className: 'curate-actions' },
+                  h('button', { type: 'button', className: 'curate-button', 'aria-label': t('hide') + ' ' + name, onClick: () => toggleHidden(name) }, t('hide')),
+                  h('button', { type: 'button', className: 'curate-button', 'aria-label': t('editOverride') + ' ' + name, onClick: () => beginOverride(name, true) }, t('editOverride'))))
+            }) : null) : null,
+          h('details', { className: 'curate-details' },
+            h('summary', null, t('advancedNotes')),
+            h('p', null, t('completeNote')))) : null,
         saving || dirty || editorDirty ? h('div', { className: 'curate-savebar' },
           h('span', { role: 'status' }, saving ? t('saving') : (error ?? t('unsaved'))),
           h('div', { className: 'curate-actions' },
             h('button', {
               type: 'button', className: 'curate-button', disabled: saving,
-              onClick: () => { if (confirmDiscard()) { setDraft(clone(snapshot.config)); setNotice(null); setError(null); setEditing(null); setAppendTouched(false) } },
+              onClick: () => { if (confirmDiscard()) { setDraft(clone(snapshot.config)); setNotice(null); setError(null); setSectionPanel(null); setAppendTouched(false) } },
             }, t('discard')),
             h('button', { type: 'button', className: 'curate-button curate-button-primary', disabled: saveBlocked, onClick: () => { void save() } }, saving ? t('saving') : t('save')))) : null)
     }
