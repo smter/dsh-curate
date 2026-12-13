@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { buildSnapshot, describeSnapshot, hashConfig, isStaleSave } from '../lib/snapshot.js'
+import { buildSnapshot, classifyToolGroup, describeSnapshot, hashConfig, isStaleSave } from '../lib/snapshot.js'
 import { normalizePolicy } from '../lib/policy.js'
 import { normalizePromptPolicy } from '../lib/prompt.js'
 import { parseSdk, renderSdk } from '../lib/sdk.js'
@@ -109,4 +109,72 @@ test('buildSnapshot keeps locked bridge tools eager and excludes them from hidde
   assert.equal(bridge.disclosure, 'full')
   assert.equal(snapshot.stats.hiddenToolCount, 2)
   assert.equal(snapshot.stats.summarizedToolCount, 0)
+})
+
+test('promptVisibleBytes reflects curated visibleSdkBytes and hidden tools:sdk accurately', () => {
+  const base = lastAssembly()
+  const eager = buildSnapshot({
+    config: { prompt: normalizePromptPolicy(), capabilities: normalizePolicy() },
+    last: base,
+  })
+  const curated = buildSnapshot({
+    config: {
+      prompt: normalizePromptPolicy(),
+      capabilities: normalizePolicy({ items: { web_search: { availability: 'on-demand' } } }),
+    },
+    last: base,
+  })
+  assert.equal(curated.stats.promptVisibleBytes, curated.stats.nonSdkPromptVisibleBytes + curated.stats.visibleSdkBytes)
+  assert.ok(curated.stats.promptVisibleBytes < eager.stats.promptVisibleBytes)
+  assert.equal(curated.stats.totalSavedBytes, curated.stats.promptBytes - curated.stats.promptVisibleBytes)
+  assert.equal(curated.stats.totalSavedBytes, curated.stats.savedBytes)
+  assert.ok(curated.stats.sdkOverheadBytes > 0)
+
+  const sdkHidden = buildSnapshot({
+    config: { prompt: normalizePromptPolicy({ hidden: ['tools:sdk'] }), capabilities: normalizePolicy() },
+    last: base,
+  })
+  assert.equal(sdkHidden.stats.promptVisibleBytes, sdkHidden.stats.nonSdkPromptVisibleBytes)
+  assert.ok(sdkHidden.stats.totalSavedBytes >= base.sdkBytes)
+})
+
+test('classifyToolGroup and snapshot tool byte metrics classify builtin, MCP, and bridge tools', () => {
+  assert.deepEqual(classifyToolGroup('read', false), { id: 'builtin', kind: 'builtin', server: null, shortName: 'read' })
+  assert.deepEqual(classifyToolGroup('curate_search', true), { id: 'curate', kind: 'curate', server: null, shortName: 'curate_search' })
+  assert.deepEqual(classifyToolGroup('mcp__rea__open_binary', false), { id: 'mcp:rea', kind: 'mcp', server: 'rea', shortName: 'open_binary' })
+  assert.deepEqual(
+    classifyToolGroup('mcp__codebase-memory-mcp__search_code', false),
+    { id: 'mcp:codebase-memory-mcp', kind: 'mcp', server: 'codebase-memory-mcp', shortName: 'search_code' },
+  )
+
+  const base = lastAssembly()
+  const longDescEntry = {
+    name: 'mcp__rea__analyze_function',
+    description: 'Line one of a very long description that keeps going past ninety-six characters to force truncation in summary mode.\nSecond line.',
+    block: '  /**\n   * Line one of a very long description that keeps going past ninety-six characters to force truncation in summary mode.\n   * Second line.\n   */\n  mcp__rea__analyze_function: { addr: string };',
+    outputLine: '  mcp__rea__analyze_function: string;',
+  }
+  const snap = buildSnapshot({
+    config: { prompt: normalizePromptPolicy(), capabilities: normalizePolicy() },
+    last: { ...base, entries: [...base.entries, longDescEntry] },
+  })
+  const mcpTool = snap.tools.find(tool => tool.name === 'mcp__rea__analyze_function')
+  assert.equal(mcpTool.group.id, 'mcp:rea')
+  assert.equal(mcpTool.group.shortName, 'analyze_function')
+  assert.ok(mcpTool.fullBytes > mcpTool.bytes)
+  assert.ok(mcpTool.summaryBytes < mcpTool.fullBytes)
+})
+
+test('describeSnapshot omits /summary for non-eager tools', () => {
+  const snap = buildSnapshot({
+    config: {
+      prompt: normalizePromptPolicy(),
+      capabilities: normalizePolicy({ defaultAvailability: 'on-demand', defaultDisclosure: 'summary' }),
+    },
+    last: lastAssembly(),
+  })
+  const text = describeSnapshot(snap)
+  assert.equal(text.includes('on-demand/summary'), false)
+  assert.match(text, /web_search  on-demand/)
+  assert.match(text, /\(\d+ B saved\)/)
 })
