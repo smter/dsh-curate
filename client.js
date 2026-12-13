@@ -43,10 +43,10 @@ window.__ModuleLoader__.load({
       capturedMinutesAgo: 'm ago',
       capturedHoursAgo: 'h ago',
       capturedAt: 'Captured',
-      budgetTitle: 'Context budget',
       budgetOf: 'of',
       budgetEstimated: 'estimated',
       budgetSaved: 'saved',
+      budgetAdded: 'added',
       budgetUnchanged: 'No reduction yet',
       budgetPromptText: 'Prompt text',
       budgetBuiltinSdk: 'Built-in SDK',
@@ -72,6 +72,7 @@ window.__ModuleLoader__.load({
       filterAll: 'All',
       filterCustom: 'Custom',
       filterEager: 'Visible',
+      filterOnDemand: 'On demand',
       filterDisabled: 'Disabled',
       groupBuiltin: 'Built-in tools',
       groupCurate: 'Curate (fixed)',
@@ -106,21 +107,9 @@ window.__ModuleLoader__.load({
       keepDraft: 'Keep my draft',
       retryConfirm: 'Retry check',
       savedUnconfirmed: 'Changes were saved, but the updated snapshot is still loading.',
-      bridgeNote: 'Curate bridge tools stay visible so search and describe always work.',
       invalidAppend: 'Every appended section needs a non-empty name and text, a finite order, and a unique name.',
       appendConflict: 'Appended section names cannot collide with an existing prompt section.',
-      savedLabel: 'saved',
-      recalcOnSave: 'recalculated on save',
-      capabilities: 'Capabilities',
-      capabilitiesNote: 'Visible tools stay in the SDK. On demand tools move behind curate_search. Disabled tools disappear from the SDK and from search.',
-      defaults: 'Defaults',
-      availability: 'Availability',
-      disclosure: 'Description',
-      eager: 'Visible',
-      onDemand: 'On demand',
-      disabled: 'Disabled',
-      full: 'Full',
-      summary: 'Summary',
+      emptyOverride: 'Override text cannot be empty. Use Hide to remove a section, or Reset to restore the original.',
       filter: 'Filter tools',
       noTools: 'No tools observed yet.',
       noMatchingTools: 'No tools match the filter.',
@@ -143,7 +132,6 @@ window.__ModuleLoader__.load({
       text: 'Text',
       remove: 'Remove',
       save: 'Save',
-      apply: 'Apply',
       cancel: 'Cancel',
       saving: 'Saving and applying policy…',
       discard: 'Discard',
@@ -153,15 +141,10 @@ window.__ModuleLoader__.load({
       disclosureNote: 'Hiding is disclosure, not authorization. A program that already knows a hidden name can still call it; use DSH permissions for boundaries.',
       completeNote: 'A complete prompt section replaces the assembled prompt after this plugin runs, so it cannot be hidden or extended here.',
       sdkWarning: 'Hiding tools:sdk removes every program binding from the next request, including Curate bridge tools.',
-      statTools: 'tools declared',
       statHidden: 'hidden',
-      statSummarized: 'summarized',
-      statSdk: 'SDK bytes',
-      statPrompt: 'prompt bytes',
-      rawLabel: 'raw',
       overrideFor: 'Section text for',
       notObserved: 'Not observed',
-      errConflict: 'Another writer changed the curation policy. Select Read latest and apply the edit again.',
+      errConflict: 'Another writer changed the curation policy. Select Refresh snapshot and apply the edit again.',
       errUnavailable: 'This profile cannot persist plugin configuration.',
       errSectionUnknown: 'This section is not in the latest assembly.',
       errTransport: 'The Curate Remote service is unavailable. Enable the plugin and try again.',
@@ -180,10 +163,10 @@ window.__ModuleLoader__.load({
       capturedMinutesAgo: '分钟前捕获',
       capturedHoursAgo: '小时前捕获',
       capturedAt: '捕获于',
-      budgetTitle: '上下文预算',
       budgetOf: '/',
       budgetEstimated: '实时估算',
       budgetSaved: '已节省',
+      budgetAdded: '净增加',
       budgetUnchanged: '尚未精简',
       budgetPromptText: '提示词正文',
       budgetBuiltinSdk: '内置工具 SDK',
@@ -209,6 +192,7 @@ window.__ModuleLoader__.load({
       filterAll: '全部',
       filterCustom: '已自定义',
       filterEager: '常驻可见',
+      filterOnDemand: '按需',
       filterDisabled: '已禁用',
       groupBuiltin: '内置工具',
       groupCurate: 'Curate 固定',
@@ -243,21 +227,9 @@ window.__ModuleLoader__.load({
       keepDraft: '继续编辑草稿',
       retryConfirm: '重试确认',
       savedUnconfirmed: '策略已保存，但新快照仍在加载中。',
-      bridgeNote: 'Curate 的桥工具始终可见，检索与描述才能一直工作。',
       invalidAppend: '每个追加段落都需要非空名称与文本、有限的顺序值，并且名称不能重复。',
       appendConflict: '追加段落的名称不能与已有提示词段落重名。',
-      savedLabel: '已节省',
-      recalcOnSave: '保存后重算',
-      capabilities: '能力',
-      capabilitiesNote: '可见工具保留在 SDK 中；按需工具移到 curate_search 之后；禁用工具从 SDK 与检索中一起消失。',
-      defaults: '默认值',
-      availability: '可见性',
-      disclosure: '描述',
-      eager: '可见',
-      onDemand: '按需',
-      disabled: '禁用',
-      full: '完整',
-      summary: '摘要',
+      emptyOverride: '覆盖文本不能为空；如需移除段落请点击“关闭”，或点击“重置”恢复原文。',
       filter: '筛选工具',
       noTools: '还没有观测到工具。',
       noMatchingTools: '没有匹配的工具。',
@@ -280,7 +252,6 @@ window.__ModuleLoader__.load({
       text: '文本',
       remove: '移除',
       save: '保存',
-      apply: '应用',
       cancel: '取消',
       saving: '正在保存并应用策略…',
       discard: '放弃',
@@ -290,15 +261,10 @@ window.__ModuleLoader__.load({
       disclosureNote: '隐藏只是披露控制，不是授权。知道隐藏名字的程序仍然可以调用它；安全边界请使用 DSH 权限。',
       completeNote: 'complete 提示词段落会在本插件之后替换整个装配，因此这里无法关闭或追加它。',
       sdkWarning: '关闭 tools:sdk 会让下一次请求失去全部程序绑定，包括 Curate 的桥工具。',
-      statTools: '个工具声明',
       statHidden: '个已隐藏',
-      statSummarized: '个摘要',
-      statSdk: 'SDK 字节',
-      statPrompt: '提示词字节',
-      rawLabel: '原始',
       overrideFor: '段落文本：',
       notObserved: '未观测',
-      errConflict: '配置已被其他写入方修改，请点击“读取最新装配”后重新编辑。',
+      errConflict: '配置已被其他写入方修改，请点击“刷新快照”后重新编辑。',
       errUnavailable: '当前 profile 不支持持久化插件配置。',
       errSectionUnknown: '最近一次装配中未包含该段落。',
       errTransport: 'Curate Remote 服务不可用，请确认插件已启用后重试。',
@@ -593,7 +559,7 @@ window.__ModuleLoader__.load({
     function styles() {
       return h('style', null, [
         '.curate-page{display:flex;flex-direction:column;gap:14px;color:var(--dsw-alias-label-primary);font-size:14px;line-height:1.5}',
-        '.curate-head{display:flex;flex-direction:column;gap:2px}',
+        '.curate-head{flex:1;min-width:200px;display:flex;flex-direction:column;gap:2px}',
         '.curate-top{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap}',
         '.curate-meta-row{display:flex;align-items:center;gap:8px;flex-shrink:0}',
         '.curate-head h2{margin:0;font-size:18px;font-weight:600}',
@@ -604,17 +570,18 @@ window.__ModuleLoader__.load({
         '.curate-budget-main strong{font-size:18px;font-weight:600;letter-spacing:-0.01em}',
         '.curate-budget-raw{color:var(--dsw-alias-label-tertiary);font-size:12px}',
         '.curate-budget-saved{display:inline-flex;align-items:center;border-radius:999px;padding:2px 8px;font-size:11px;font-weight:500;background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-state-success-primary)}',
-        '.curate-budget-bar{display:flex;height:6px;border-radius:999px;overflow:hidden;background:var(--dsw-alias-bg-layer-3);gap:1px}',
+        '.curate-budget-added{display:inline-flex;align-items:center;border-radius:999px;padding:2px 8px;font-size:11px;font-weight:500;background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-state-warn-label)}',
+        '.curate-budget-bar{display:flex;height:6px;border-radius:999px;overflow:hidden;background:var(--dsw-alias-bg-module-platform);gap:1px}',
         '.curate-seg-prompt{background:var(--dsw-alias-button-primary-fill);height:100%}',
         '.curate-seg-builtin{background:var(--dsw-alias-state-success-primary);height:100%}',
         '.curate-seg-mcp{background:var(--dsw-alias-state-warn-label);height:100%}',
         '.curate-budget-legend{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;font-size:11px;color:var(--dsw-alias-label-tertiary)}',
         '.curate-legend-item{display:inline-flex;align-items:center;gap:5px}',
         '.curate-dot{width:7px;height:7px;border-radius:999px;display:inline-block;flex-shrink:0}',
-        '.curate-tabs{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:3px;border-radius:10px;background:var(--dsw-alias-bg-layer-3);border:1px solid var(--dsw-alias-border-l2)}',
+        '.curate-tabs{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:3px;border-radius:10px;background:var(--dsw-alias-bg-module-platform);border:1px solid var(--dsw-alias-border-l2)}',
         '.curate-tab{display:inline-flex;align-items:center;justify-content:center;gap:6px;border:none;border-radius:8px;padding:6px 10px;font-size:13px;font-weight:500;background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer}',
         '.curate-tab:hover{color:var(--dsw-alias-label-primary)}',
-        '.curate-tab[aria-selected="true"]{background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary);box-shadow:0 1px 2px var(--dsw-alias-border-l2)}',
+        '.curate-tab[aria-selected="true"]{background:var(--dsw-alias-bg-layer-3);color:var(--dsw-alias-label-primary);box-shadow:0 1px 2px var(--dsw-alias-border-l2)}',
         '.curate-tab:focus-visible{outline:2px solid var(--dsw-alias-button-primary-fill);outline-offset:1px}',
         '.curate-tab-count{font-size:11px;color:var(--dsw-alias-label-tertiary);font-weight:400}',
         '.curate-card{border:1px solid var(--dsw-alias-settings-card-stroke,var(--dsw-alias-border-l2));border-radius:12px;padding:14px;background:var(--dsw-alias-settings-card-fill,transparent);display:flex;flex-direction:column;gap:12px}',
@@ -627,16 +594,17 @@ window.__ModuleLoader__.load({
         '.curate-pill:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}',
         '.curate-pill[aria-pressed="true"]{border-color:var(--dsw-alias-button-primary-fill);background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary);font-weight:500}',
         '.curate-pill:focus-visible{outline:2px solid var(--dsw-alias-button-primary-fill);outline-offset:1px}',
-        '.curate-batch-bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;border-radius:8px;background:var(--dsw-alias-bg-layer-3);font-size:12px;color:var(--dsw-alias-label-secondary)}',
+        '.curate-batch-bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;border-radius:8px;background:var(--dsw-alias-bg-module-platform);font-size:12px;color:var(--dsw-alias-label-secondary)}',
         '.curate-group{border:1px solid var(--dsw-alias-border-l2);border-radius:10px;overflow:hidden}',
-        '.curate-group-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;background:var(--dsw-alias-bg-layer-3)}',
+        '.curate-group-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;background:var(--dsw-alias-bg-module-platform)}',
         '.curate-group-toggle{flex:1;min-width:0;display:flex;align-items:center;gap:8px;border:none;background:transparent;color:var(--dsw-alias-label-primary);padding:0;text-align:left;cursor:pointer;font-size:13px;font-weight:600}',
         '.curate-group-toggle:focus-visible{outline:2px solid var(--dsw-alias-button-primary-fill);outline-offset:2px;border-radius:4px}',
-        '.curate-group-meta{font-size:11px;font-weight:400;color:var(--dsw-alias-label-tertiary);white-space:nowrap}',
+        '.curate-group-label{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+        '.curate-group-meta{font-size:11px;font-weight:400;color:var(--dsw-alias-label-tertiary);white-space:nowrap;flex-shrink:0}',
         '.curate-group-body{padding:0 10px}',
-        '.curate-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 0;border-top:1px solid var(--dsw-alias-border-l2)}',
+        '.curate-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 10px;padding:8px 0;border-top:1px solid var(--dsw-alias-border-l2)}',
         '.curate-group-body > .curate-row:first-child{border-top:none}',
-        '.curate-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}',
+        '.curate-main{flex:1 1 200px;min-width:0;display:flex;flex-direction:column;gap:2px}',
         '.curate-name{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
         '.curate-desc{color:var(--dsw-alias-label-tertiary);font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
         '.curate-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px;flex-shrink:0}',
@@ -647,6 +615,7 @@ window.__ModuleLoader__.load({
         '.curate-button-primary:not([disabled]):hover{background:var(--dsw-alias-button-primary-hover)}',
         '.curate-button:focus-visible,.curate-select:focus-visible,.curate-input:focus-visible,.curate-textarea:focus-visible{outline:2px solid var(--dsw-alias-button-primary-fill);outline-offset:1px}',
         '.curate-select,.curate-input{background:var(--dsw-alias-bg-layer-2,transparent);color:var(--dsw-alias-label-primary);border:1px solid var(--dsw-alias-border-l2);border-radius:8px;padding:4px 8px;font-size:12px;min-width:0}',
+        '.curate-select:disabled{opacity:.5;cursor:default}',
         '.curate-input{width:100%;box-sizing:border-box}',
         '.curate-textarea{width:100%;box-sizing:border-box;min-height:120px;resize:vertical;background:var(--dsw-alias-bg-layer-2,transparent);color:var(--dsw-alias-label-primary);border:1px solid var(--dsw-alias-border-l2);border-radius:8px;padding:8px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;line-height:1.5}',
         '.curate-chip{display:inline-flex;align-items:center;border-radius:999px;padding:1px 8px;font-size:11px;background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-secondary)}',
@@ -657,12 +626,13 @@ window.__ModuleLoader__.load({
         '.curate-field{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--dsw-alias-label-tertiary)}',
         '.curate-grid{display:grid;grid-template-columns:minmax(110px,1fr) minmax(130px,auto) 82px;gap:8px}',
         '.curate-append{border:1px dashed var(--dsw-alias-border-l3);border-radius:10px;padding:12px;display:flex;flex-direction:column;gap:8px}',
-        '.curate-preview-box{border:1px solid var(--dsw-alias-border-l2);border-radius:10px;padding:10px 12px;margin-bottom:8px;background:var(--dsw-alias-bg-layer-3);display:flex;flex-direction:column;gap:8px}',
+        '.curate-preview-box{border:1px solid var(--dsw-alias-border-l2);border-radius:10px;padding:10px 12px;margin-bottom:8px;background:var(--dsw-alias-bg-module-platform);display:flex;flex-direction:column;gap:8px}',
         '.curate-pre{margin:0;max-height:240px;overflow:auto;white-space:pre-wrap;word-break:break-word;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;line-height:1.5;color:var(--dsw-alias-label-primary)}',
-        '.curate-section-trigger{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px;border:none;background:transparent;padding:0;text-align:left;cursor:pointer;color:inherit}',
+        '.curate-section-trigger{flex:1 1 200px;min-width:0;display:flex;flex-direction:column;gap:2px;border:none;background:transparent;padding:0;text-align:left;cursor:pointer;color:inherit}',
         '.curate-section-trigger:focus-visible{outline:2px solid var(--dsw-alias-button-primary-fill);outline-offset:2px;border-radius:4px}',
         '.curate-details{font-size:12px;color:var(--dsw-alias-label-tertiary)}',
         '.curate-details summary{cursor:pointer;user-select:none}',
+        '.curate-details summary:focus-visible{outline:2px solid var(--dsw-alias-button-primary-fill);outline-offset:2px;border-radius:4px}',
         '.curate-details p{margin:6px 0 0}',
         '.curate-empty{color:var(--dsw-alias-label-tertiary);font-size:13px;padding:8px 0}',
       ].join('\n'))
@@ -673,6 +643,7 @@ window.__ModuleLoader__.load({
       const promptPct = budget.totalVisible > 0 ? Math.max(0, (budget.nonSdkVisible / denom) * 100) : 0
       const builtinPct = budget.totalVisible > 0 ? Math.max(0, (budget.builtinSdkBytes / denom) * 100) : 0
       const mcpPct = budget.totalVisible > 0 ? Math.max(0, (budget.mcpSdkBytes / denom) * 100) : 0
+      const netAdded = Math.max(0, budget.totalVisible - budget.totalRaw)
       return h('div', { className: 'curate-budget' },
         h('div', { className: 'curate-budget-head' },
           h('div', { className: 'curate-budget-main' },
@@ -682,7 +653,9 @@ window.__ModuleLoader__.load({
           budget.savedBytes > 0
             ? h('span', { className: 'curate-budget-saved' },
                 t('budgetSaved') + ' ' + formatBytes(budget.savedBytes) + ' (' + budget.savedPct + '%)')
-            : h('span', { className: 'curate-budget-raw' }, t('budgetUnchanged'))),
+            : netAdded > 0
+              ? h('span', { className: 'curate-budget-added' }, '+' + formatBytes(netAdded) + ' ' + t('budgetAdded'))
+              : h('span', { className: 'curate-budget-raw' }, t('budgetUnchanged'))),
         h('div', { className: 'curate-budget-bar', 'aria-hidden': true },
           promptPct > 0 ? h('div', { className: 'curate-seg-prompt', style: { width: promptPct.toFixed(1) + '%' } }) : null,
           builtinPct > 0 ? h('div', { className: 'curate-seg-builtin', style: { width: builtinPct.toFixed(1) + '%' } }) : null,
@@ -781,16 +754,9 @@ window.__ModuleLoader__.load({
       const mountedRef = React.useRef(true)
       const snapshotRef = React.useRef(null)
       snapshotRef.current = snapshot
-
-      function syncDraftStore(nextDraft, baseSnap) {
-        if (nextDraft === null || baseSnap === null || sameConfig(nextDraft, baseSnap.config)) {
-          uiStore.draft = null
-          uiStore.baseConfigHash = null
-        } else {
-          uiStore.draft = clone(nextDraft)
-          if (uiStore.baseConfigHash === null) uiStore.baseConfigHash = baseSnap.configHash
-        }
-      }
+      const capTabRef = React.useRef(null)
+      const promptTabRef = React.useRef(null)
+      const confirmCancelRef = React.useRef(null)
 
       const load = React.useCallback(async (options) => {
         const forceReset = options?.forceReset === true
@@ -836,6 +802,32 @@ window.__ModuleLoader__.load({
         return () => { mountedRef.current = false; loadSeqRef.current += 1; editSeqRef.current += 1 }
       }, [load])
 
+      React.useEffect(() => {
+        if (snapshot === null || draft === null) return
+        if (sameConfig(draft, snapshot.config)) {
+          uiStore.draft = null
+          uiStore.baseConfigHash = null
+        } else {
+          uiStore.draft = clone(draft)
+          if (uiStore.baseConfigHash === null) uiStore.baseConfigHash = snapshot.configHash
+        }
+      }, [draft, snapshot, uiStore])
+
+      React.useEffect(() => {
+        if (confirmAction === null) return undefined
+        confirmCancelRef.current?.focus?.()
+        if (typeof window === 'undefined' || typeof window.addEventListener !== 'function') return undefined
+        const onEscape = event => {
+          if (event.key === 'Escape') {
+            event.preventDefault()
+            event.stopPropagation()
+            setConfirmAction(null)
+          }
+        }
+        window.addEventListener('keydown', onEscape, true)
+        return () => window.removeEventListener('keydown', onEscape, true)
+      }, [confirmAction])
+
       uiStore.activeTab = activeTab
       uiStore.filter = filter
       uiStore.sortMode = sortMode
@@ -844,14 +836,12 @@ window.__ModuleLoader__.load({
       uiStore.showEmptySections = showEmptySections
 
       const dirty = snapshot !== null && draft !== null && !sameConfig(draft, snapshot.config)
-      const editorDirty = false
 
       function patch(mutator) {
         setDraft(current => {
           if (current === null) return current
           const next = clone(current)
           mutator(next)
-          syncDraftStore(next, snapshotRef.current)
           return next
         })
         setNotice(null)
@@ -999,11 +989,19 @@ window.__ModuleLoader__.load({
       }
 
       async function save() {
-        if (draft === null || saving) return
+        if (draft === null || saving || draftDrift) return
+        const emptyOverrideName = Object.entries(draft.prompt.overrides ?? {}).find(([, text]) => typeof text === 'string' && text.trim().length === 0)?.[0]
+        if (emptyOverrideName !== undefined) {
+          setActiveTab('prompt')
+          setSectionPanel({ name: emptyOverrideName, mode: 'edit', showRaw: false })
+          setError(t('emptyOverride'))
+          return
+        }
         const candidate = normalizeCandidate(draft)
         const problem = appendProblem(candidate, existingSectionSet)
         if (problem !== null) {
           setAppendTouched(true)
+          setActiveTab('prompt')
           setError(t(problem))
           return
         }
@@ -1023,7 +1021,7 @@ window.__ModuleLoader__.load({
           return undefined
         }
         try {
-          const result = await rpc('save', { config: candidate, expectedConfigHash: snapshot?.configHash })
+          const result = await rpc('save', { config: candidate, expectedConfigHash: uiStore.baseConfigHash ?? snapshot?.configHash })
           if (!mountedRef.current) return
           if (result?.ok === true) {
             setSnapshot(current => current === null ? current : { ...current, config: result.value.config, configHash: result.value.configHash })
@@ -1083,9 +1081,7 @@ window.__ModuleLoader__.load({
             setUnconfirmedTarget(null)
             setNotice(tRef.current('saved'))
           } else if (check?.ok === true) {
-            setSnapshot(check.value)
-            setDraft(clone(check.value.config))
-            setUnconfirmedTarget(null)
+            setNotice(tRef.current('savedUnconfirmed'))
           } else {
             setError(formatRpcError(check?.error, tRef.current, 'loadFailed'))
           }
@@ -1115,11 +1111,13 @@ window.__ModuleLoader__.load({
       const defaultTier = draft === null ? 'eager:full' : toTier(draft.capabilities.defaultAvailability, draft.capabilities.defaultDisclosure)
       const needle = filter.trim().toLowerCase()
       let eagerFilterCount = 0
+      let onDemandFilterCount = 0
       let disabledFilterCount = 0
       for (const name of tools) {
         const row = toolByName.get(name)
         const eff = effectiveTool(name, row)
         if (eff.availability === 'eager') eagerFilterCount += 1
+        if (eff.availability === 'on-demand') onDemandFilterCount += 1
         if (eff.availability === 'disabled') disabledFilterCount += 1
       }
       const visibleTools = tools.filter(name => {
@@ -1127,6 +1125,7 @@ window.__ModuleLoader__.load({
         const eff = effectiveTool(name, row)
         if (statusFilter === 'custom' && !Object.hasOwn(draft.capabilities.items, name)) return false
         if (statusFilter === 'eager' && eff.availability !== 'eager') return false
+        if (statusFilter === 'on-demand' && eff.availability !== 'on-demand') return false
         if (statusFilter === 'disabled' && eff.availability !== 'disabled') return false
         if (needle.length === 0) return true
         return name.toLowerCase().includes(needle) || (row?.description ?? '').toLowerCase().includes(needle)
@@ -1201,7 +1200,8 @@ window.__ModuleLoader__.load({
         const row = rows.get(name)
         const hidden = draft?.prompt.hidden.includes(name) === true
         const overridden = draft !== null && Object.hasOwn(draft.prompt.overrides, name)
-        if (row !== undefined && row.bytes === 0 && !hidden && !overridden) emptySectionNames.push(name)
+        const focused = sectionPanel !== null && sectionPanel.name === name
+        if (row !== undefined && row.bytes === 0 && !hidden && !overridden && !focused) emptySectionNames.push(name)
         else activeSectionNames.push(name)
       }
       const timelineItems = [
@@ -1224,15 +1224,17 @@ window.__ModuleLoader__.load({
         if (a.kind !== b.kind) return a.kind === 'section' ? -1 : 1
         return a.name < b.name ? -1 : a.name > b.name ? 1 : 0
       })
-      const budget = snapshot === null ? null : estimateBudget(snapshot, draft, effectiveTool, dirty || editorDirty)
+      const budgetEstimated = dirty || saving || unconfirmedTarget !== null
+      const budget = snapshot === null ? null : estimateBudget(snapshot, draft, effectiveTool, budgetEstimated)
       const customToolCount = draft === null ? 0 : Object.keys(draft.capabilities.items).length
       const modifiedPromptCount = draft === null ? 0
         : draft.prompt.hidden.length + Object.keys(draft.prompt.overrides).length + (draft.prompt.append?.length ?? 0)
       const appendIssue = draft === null ? null : appendProblem(draft, existingSectionSet)
-      const saveBlocked = saving || appendIssue !== null
+      const saveBlocked = saving || draftDrift
 
       function onInlineConfirmKeyDown(event) {
         if (event.key === 'Escape') {
+          event.preventDefault?.()
           event.stopPropagation?.()
           setConfirmAction(null)
         }
@@ -1241,11 +1243,13 @@ window.__ModuleLoader__.load({
       function onTabKeyDown(event) {
         if (event.key === 'ArrowRight' || event.key === 'ArrowLeft' || event.key === 'Home' || event.key === 'End') {
           event.preventDefault?.()
-          setActiveTab(current => {
-            if (event.key === 'Home') return 'capabilities'
-            if (event.key === 'End') return 'prompt'
-            return current === 'capabilities' ? 'prompt' : 'capabilities'
-          })
+          const nextTab = event.key === 'Home'
+            ? 'capabilities'
+            : event.key === 'End'
+              ? 'prompt'
+              : (activeTab === 'capabilities' ? 'prompt' : 'capabilities')
+          setActiveTab(nextTab)
+          ;(nextTab === 'capabilities' ? capTabRef : promptTabRef).current?.focus?.()
         }
       }
 
@@ -1268,7 +1272,7 @@ window.__ModuleLoader__.load({
           h('span', null, t('confirmRefresh')),
           h('div', { className: 'curate-actions' },
             h('button', { type: 'button', className: 'curate-button curate-button-primary', onClick: () => { void load({ forceReset: true }) } }, t('confirmRefreshAction')),
-            h('button', { type: 'button', className: 'curate-button', onClick: () => setConfirmAction(null) }, t('cancel')))) : null,
+            h('button', { ref: confirmCancelRef, type: 'button', className: 'curate-button', onClick: () => setConfirmAction(null) }, t('cancel')))) : null,
         draftDrift ? h('div', {
           className: 'curate-banner curate-banner-error', role: 'alert',
           style: { display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
@@ -1281,7 +1285,7 @@ window.__ModuleLoader__.load({
               onClick: () => { uiStore.baseConfigHash = snapshot?.configHash ?? null; setDraftDrift(false) },
             }, t('keepDraft')))) : null,
         refreshing ? h('div', { className: 'curate-banner', role: 'status' }, t('loading')) : null,
-        status === 'error' ? h('div', { className: 'curate-banner curate-banner-error' },
+        status === 'error' ? h('div', { className: 'curate-banner curate-banner-error', role: 'alert' },
           h('div', null, error ?? t('loadFailed')),
           h('div', { style: { marginTop: 8 } },
             h('button', { type: 'button', className: 'curate-button', onClick: () => { void load({ forceReset: false }) } }, t('retry')))) : null,
@@ -1294,18 +1298,18 @@ window.__ModuleLoader__.load({
         error !== null && status !== 'error' ? h('div', { className: 'curate-banner curate-banner-error', role: 'alert' }, error) : null,
         status === 'ready' && snapshot?.observedAt === null ? h('div', { className: 'curate-banner' }, t('noAssembly')) : null,
         status === 'ready' && budget !== null && snapshot?.observedAt !== null
-          ? h(BudgetBar, { budget, dirty: dirty || editorDirty, t })
+          ? h(BudgetBar, { budget, dirty: budgetEstimated, t })
           : null,
-        status === 'ready' && draft !== null ? h('div', { className: 'curate-tabs', role: 'tablist', onKeyDown: onTabKeyDown },
+        status === 'ready' && draft !== null ? h('div', { className: 'curate-tabs', role: 'tablist', 'aria-label': t('title'), onKeyDown: onTabKeyDown },
           h('button', {
-            type: 'button', role: 'tab', className: 'curate-tab',
+            ref: capTabRef, type: 'button', role: 'tab', className: 'curate-tab',
             id: 'curate-tab-capabilities', 'aria-controls': 'curate-panel-capabilities',
             'aria-selected': activeTab === 'capabilities' ? 'true' : 'false',
             tabIndex: activeTab === 'capabilities' ? 0 : -1,
             onClick: () => setActiveTab('capabilities'),
           }, t('tabCapabilities'), h('span', { className: 'curate-tab-count' }, '(' + tools.length + (customToolCount > 0 ? ' · ' + customToolCount : '') + ')')),
           h('button', {
-            type: 'button', role: 'tab', className: 'curate-tab',
+            ref: promptTabRef, type: 'button', role: 'tab', className: 'curate-tab',
             id: 'curate-tab-prompt', 'aria-controls': 'curate-panel-prompt',
             'aria-selected': activeTab === 'prompt' ? 'true' : 'false',
             tabIndex: activeTab === 'prompt' ? 0 : -1,
@@ -1345,6 +1349,7 @@ window.__ModuleLoader__.load({
                 ['all', t('filterAll') + ' (' + tools.length + ')'],
                 ['custom', t('filterCustom') + ' (' + customToolCount + ')'],
                 ['eager', t('filterEager') + ' (' + eagerFilterCount + ')'],
+                ['on-demand', t('filterOnDemand') + ' (' + onDemandFilterCount + ')'],
                 ['disabled', t('filterDisabled') + ' (' + disabledFilterCount + ')'],
               ].map(([id, label]) => h('button', {
                 key: id, type: 'button', className: 'curate-pill',
@@ -1376,7 +1381,7 @@ window.__ModuleLoader__.load({
                   onClick: () => toggleGroup(bucket.group),
                 },
                   h('span', { 'aria-hidden': true }, expanded ? '▾' : '▸'),
-                  h('span', null, label),
+                  h('span', { className: 'curate-group-label', title: label }, label),
                   h('span', { className: 'curate-group-meta' },
                     bucket.items.length + ' · ' + formatBytes(bucket.visibleBytes)
                     + (bucket.visibleBytes !== bucket.rawBytes ? ' / ' + formatBytes(bucket.rawBytes) : '')
@@ -1416,7 +1421,7 @@ window.__ModuleLoader__.load({
               }) },
             }, t('addSection'))),
           draft.prompt.hidden.includes('tools:sdk')
-            ? h('p', { className: 'curate-banner curate-banner-error' }, t('sdkWarning'))
+            ? h('p', { className: 'curate-banner curate-banner-error', role: 'alert' }, t('sdkWarning'))
             : null,
           appendTouched && appendIssue !== null ? h('p', { className: 'curate-banner curate-banner-error', role: 'alert' }, t(appendIssue)) : null,
           timelineItems.length === 0 && emptySectionNames.length === 0 ? h('div', { className: 'curate-empty' }, t('noSections')) : null,
@@ -1440,6 +1445,11 @@ window.__ModuleLoader__.load({
             const toolHint = promptToolHint(name, snapshot?.tools ?? [], effectiveTool, t)
             const activeText = overridden && !(isOpen && sectionPanel.showRaw) ? draft.prompt.overrides[name] : cached?.text
             const displayBytes = overridden ? byteLength(draft.prompt.overrides[name]) : row?.bytes
+            const sizeLabel = row === undefined
+              ? t('notObserved')
+              : (name === 'tools:sdk' && !hidden && !overridden && budget !== null && budget.sdkVisible !== row.bytes
+                ? row.order + ' · ' + formatBytes(budget.sdkVisible) + ' / ' + formatBytes(row.bytes)
+                : row.order + ' · ' + formatBytes(displayBytes))
             const truncated = typeof activeText === 'string' && activeText.length > PREVIEW_CHAR_LIMIT
             return h('div', { key: item.key },
               h('div', { className: 'curate-row' },
@@ -1448,13 +1458,13 @@ window.__ModuleLoader__.load({
                   'aria-expanded': isOpen ? 'true' : 'false',
                   onClick: () => togglePreviewSection(name, observed),
                 },
-                  h('span', { className: 'curate-name', title: name }, (isOpen ? '▾ ' : '▸ ') + name),
+                  h('span', { className: 'curate-name', title: name }, h('span', { 'aria-hidden': true }, isOpen ? '▾ ' : '▸ '), name),
                   h('span', { className: 'curate-desc' },
-                    (row === undefined ? t('notObserved') : row.order + ' · ' + formatBytes(displayBytes))
+                    sizeLabel
                     + (hidden ? ' · ' + t('hiddenState') : '')
-                    + (overridden ? ' · ' + t('overriddenState') : ''))),
+                    + (overridden ? ' · ' + t('overriddenState') : '')
+                    + (toolHint !== null ? ' · ' + toolHint : ''))),
                 h('div', { className: 'curate-actions' },
-                  toolHint !== null ? h('span', { className: 'curate-chip' }, toolHint) : null,
                   row?.locked === true ? h('span', { className: 'curate-chip' }, t('fixed')) : null,
                   h('button', {
                     type: 'button', className: 'curate-button',
@@ -1533,13 +1543,13 @@ window.__ModuleLoader__.load({
           h('details', { className: 'curate-details' },
             h('summary', null, t('advancedNotes')),
             h('p', null, t('completeNote')))) : null,
-        saving || dirty || editorDirty ? h('div', { className: 'curate-savebar', onKeyDown: confirmAction === 'discard' ? onInlineConfirmKeyDown : undefined },
+        saving || dirty ? h('div', { className: 'curate-savebar', onKeyDown: confirmAction === 'discard' ? onInlineConfirmKeyDown : undefined },
           confirmAction === 'discard'
             ? h('span', { role: 'status' }, t('confirmDiscard'))
-            : h('span', { role: 'status' }, saving ? t('saving') : (error ?? t('unsaved'))),
+            : h('span', { role: 'status' }, saving ? t('saving') : (error ?? (appendTouched && appendIssue !== null ? t(appendIssue) : t('unsaved')))),
           confirmAction === 'discard'
             ? h('div', { className: 'curate-actions' },
-                h('button', { type: 'button', className: 'curate-button', onClick: () => setConfirmAction(null) }, t('cancel')),
+                h('button', { ref: confirmCancelRef, type: 'button', className: 'curate-button', onClick: () => setConfirmAction(null) }, t('cancel')),
                 h('button', { type: 'button', className: 'curate-button curate-button-primary', onClick: applyDiscard }, t('confirmDiscardAction')))
             : h('div', { className: 'curate-actions' },
                 h('button', {

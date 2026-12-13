@@ -520,7 +520,7 @@ test('CurateSection supports read-only section preview, empty section folding, s
   // 0 B section folded by default; passive hint shown for mcp:rea
   assert.equal(promptNodes.includes('▸ plan:policy'), false)
   assert.ok(promptNodes.includes('Show empty sections (1)'))
-  assert.ok(promptNodes.includes('Tools on demand'))
+  assert.ok(promptNodes.some(x => typeof x === 'string' && x.includes('Tools on demand')))
 
   // Preview locked tools:sdk works in read-only mode without dirtying draft
   const previewSdk = promptNodes.find(n => n && typeof n === 'object' && n.type === 'button' && n.props?.['aria-label'] === 'Preview tools:sdk')
@@ -627,4 +627,88 @@ test('client.js uses inline confirmation (never window.confirm) and preserves un
   const resolved = flattenNodes(harness3.getTree())
   assert.equal(resolved.includes(enDict.draftDriftNotice), false)
   assert.equal(resolved.some(n => n && typeof n === 'object' && n.props?.className === 'curate-savebar'), false)
+})
+
+test('UX review regressions: 0B section edit, Escape preventDefault, drift Save guard, empty override guard, append Save jump, EN/ZH parity', async () => {
+  let saveCalls = 0
+  let snapObj = {
+    ...SAMPLE_SNAPSHOT,
+    configHash: 'h1',
+    sections: [
+      { name: 'harness:identity', order: -1000, bytes: 48, hidden: false, overridden: false, appended: false, locked: false },
+      { name: 'plan:policy', order: 500, bytes: 0, hidden: false, overridden: false, appended: false, locked: false },
+      { name: 'tools:sdk', order: 5000, bytes: 2048, hidden: false, overridden: false, appended: false, locked: true },
+    ],
+  }
+  const { ctx, registrations, dictionaries } = createClientContext(async (operation, payload) => {
+    if (operation === 'snapshot') return { ok: true, value: { ok: true, value: snapObj } }
+    if (operation === 'section') return { ok: true, value: { ok: true, value: { name: payload.name, text: payload.name === 'plan:policy' ? '' : 'orig' } } }
+    if (operation === 'save') { saveCalls += 1; return { ok: true, value: { ok: true, value: { config: payload.config, configHash: 'h2' } } } }
+    return { ok: true, value: { ok: true, value: {} } }
+  })
+  const harness = createReactHarness()
+  const plugin = loadClient(harness.React)
+  plugin.apply(ctx)
+  const section = registrations.find(entry => entry.options.name === 'settings.section')
+  const injected = section.options.inject()
+  const en = dictionaries[0].copy.en
+  const zh = dictionaries[0].copy.zh
+  assert.deepEqual(Object.keys(en).sort(), Object.keys(zh).sort())
+  assert.ok(en.errConflict.includes('Refresh snapshot'))
+  assert.ok(zh.errConflict.includes('刷新快照'))
+  const t = key => { assert.ok(Object.hasOwn(en, key), 'missing EN: ' + key); assert.ok(Object.hasOwn(zh, key), 'missing ZH: ' + key); return en[key] }
+
+  harness.render(section.component, { t, ...injected })
+  await new Promise(resolve => setTimeout(resolve, 20))
+
+  // 1. Editing 0B empty section promotes it and mounts textarea
+  flattenNodes(harness.getTree()).find(n => n && typeof n === 'object' && n.props?.id === 'curate-tab-prompt').props.onClick()
+  flattenNodes(harness.getTree()).find(n => n && typeof n === 'object' && n.type === 'button' && n.children?.includes('Show empty sections (1)')).props.onClick()
+  flattenNodes(harness.getTree()).find(n => n && typeof n === 'object' && n.type === 'button' && n.props?.['aria-label'] === 'Edit text plan:policy').props.onClick()
+  await new Promise(resolve => setTimeout(resolve, 20))
+  const emptyEditNodes = flattenNodes(harness.getTree())
+  const emptyTextarea = emptyEditNodes.find(n => n && typeof n === 'object' && n.type === 'textarea' && n.props?.['aria-label'] === 'Section text for plan:policy')
+  assert.ok(emptyTextarea)
+
+  // 2. Whitespace-only override blocks Save with explicit emptyOverride error instead of silently reverting
+  emptyTextarea.props.onChange({ target: { value: '   ' } })
+  const saveBtn1 = flattenNodes(harness.getTree()).find(n => n && typeof n === 'object' && n.type === 'button' && n.children?.includes('Save'))
+  assert.equal(saveBtn1.props.disabled, false)
+  saveBtn1.props.onClick()
+  await new Promise(resolve => setTimeout(resolve, 10))
+  assert.equal(saveCalls, 0)
+  assert.ok(flattenNodes(harness.getTree()).includes(en.emptyOverride))
+
+  // 3. Inline discard Escape calls preventDefault()
+  flattenNodes(harness.getTree()).find(n => n && typeof n === 'object' && n.type === 'button' && n.children?.includes('Discard')).props.onClick()
+  let prevented = false
+  const savebar = flattenNodes(harness.getTree()).find(n => n && typeof n === 'object' && n.props?.className === 'curate-savebar')
+  savebar.props.onKeyDown({ key: 'Escape', preventDefault() { prevented = true }, stopPropagation() {} })
+  assert.equal(prevented, true)
+
+  // 4. Draft drift blocks Save until user chooses Use latest or Keep my draft
+  snapObj = { ...snapObj, configHash: 'h-drifted' }
+  const harness2 = createReactHarness()
+  const plugin2 = loadClient(harness2.React)
+  const { ctx: ctx2, registrations: regs2 } = createClientContext(async () => ({ ok: true, value: { ok: true, value: snapObj } }))
+  plugin2.apply(ctx2)
+  const sec2 = regs2.find(entry => entry.options.name === 'settings.section')
+  harness2.render(sec2.component, { t, rpc: injected.rpc, store: injected.store })
+  await new Promise(resolve => setTimeout(resolve, 20))
+  const saveBtnDrifted = flattenNodes(harness2.getTree()).find(n => n && typeof n === 'object' && n.type === 'button' && n.children?.includes('Save'))
+  assert.equal(saveBtnDrifted.props.disabled, true)
+
+  // 5. Add section with empty text -> switching to Capabilities -> clicking Save reveals error & jumps to Prompt tab
+  flattenNodes(harness2.getTree()).find(n => n && typeof n === 'object' && n.type === 'button' && n.children?.includes('Use latest')).props.onClick()
+  flattenNodes(harness2.getTree()).find(n => n && typeof n === 'object' && n.props?.id === 'curate-tab-prompt').props.onClick()
+  flattenNodes(harness2.getTree()).find(n => n && typeof n === 'object' && n.type === 'button' && n.children?.includes('Add section')).props.onClick()
+  flattenNodes(harness2.getTree()).find(n => n && typeof n === 'object' && n.props?.id === 'curate-tab-capabilities').props.onClick()
+  const saveBtnFromCaps = flattenNodes(harness2.getTree()).find(n => n && typeof n === 'object' && n.type === 'button' && n.children?.includes('Save'))
+  assert.equal(saveBtnFromCaps.props.disabled, false)
+  saveBtnFromCaps.props.onClick()
+  await new Promise(resolve => setTimeout(resolve, 10))
+  const jumped = flattenNodes(harness2.getTree())
+  assert.ok(jumped.some(n => n && typeof n === 'object' && n.props?.id === 'curate-panel-prompt'))
+  assert.ok(jumped.includes(en.invalidAppend))
+  assert.equal(saveCalls, 0)
 })
