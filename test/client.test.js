@@ -192,7 +192,7 @@ test('the client module registers one Curate settings page without shadowing loc
   assert.equal(dictionaries.length, 1)
   assert.equal(dictionaries[0].ns, 'curate')
   assert.equal(dictionaries[0].copy.en.nav, 'Curate')
-  assert.equal(dictionaries[0].copy.zh.nav, 'Curate')
+  assert.equal(dictionaries[0].copy.zh.nav, '上下文精简')
 })
 
 test('rpc unwraps the Typert gateway RemoteResult envelope for success, business errors, and transient retries', async () => {
@@ -255,7 +255,11 @@ test('CurateSection loads gateway-wrapped snapshot, translates on-demand, avoids
   assert.ok(texts.includes('On demand'))
   assert.equal(texts.includes('on-demand'), false)
 
-  const addButton = nodes.find(n => n && typeof n === 'object' && n.type === 'button' && n.children?.includes('Add section'))
+  const promptTab = nodes.find(n => n && typeof n === 'object' && n.type === 'button' && n.props?.id === 'curate-tab-prompt')
+  assert.ok(promptTab)
+  promptTab.props.onClick()
+  const promptNodes = flattenNodes(harness.getTree())
+  const addButton = promptNodes.find(n => n && typeof n === 'object' && n.type === 'button' && n.children?.includes('Add section'))
   assert.ok(addButton)
   addButton.props.onClick()
   const afterAdd = flattenNodes(harness.getTree())
@@ -285,8 +289,12 @@ test('CurateSection keeps configuration cards accessible before the first PTC as
   harness.render(section.component, { t, rpc })
   await new Promise(resolve => setTimeout(resolve, 20))
   const nodes = flattenNodes(harness.getTree())
-  const cards = nodes.filter(n => n && typeof n === 'object' && n.type === 'section' && n.props?.className === 'curate-card')
-  assert.equal(cards.length, 2)
+  const tabs = nodes.filter(n => n && typeof n === 'object' && n.props?.role === 'tab')
+  assert.equal(tabs.length, 2)
+  assert.ok(nodes.some(n => n && typeof n === 'object' && n.props?.id === 'curate-panel-capabilities'))
+  tabs[1].props.onClick()
+  const promptNodes = flattenNodes(harness.getTree())
+  assert.ok(promptNodes.some(n => n && typeof n === 'object' && n.props?.id === 'curate-panel-prompt'))
 })
 
 test('CurateSection keeps locked bridge tools eager, allows restoring hidden tools:sdk, and distinguishes filter empty state', async () => {
@@ -326,10 +334,6 @@ test('CurateSection keeps locked bridge tools eager, allows restoring hidden too
   assert.equal(bridgeSelect?.props.value, 'eager')
   assert.equal(bridgeSelect?.props.disabled, true)
 
-  const restoreSdk = nodes.find(n => n && typeof n === 'object' && n.type === 'button' && n.props?.['aria-label'] === 'Restore tools:sdk')
-  assert.ok(restoreSdk)
-  assert.equal(restoreSdk.props.disabled, false)
-
   const resetBtn = nodes.find(n => n && typeof n === 'object' && n.type === 'button' && n.props?.['aria-label'] === 'Reset web_search')
   assert.ok(resetBtn)
   resetBtn.props.onClick()
@@ -340,4 +344,63 @@ test('CurateSection keeps locked bridge tools eager, allows restoring hidden too
   filterInput.props.onChange({ target: { value: 'zzzz-no-match' } })
   const afterFilter = flattenNodes(harness.getTree())
   assert.ok(afterFilter.includes('No tools match the filter.'))
+
+  const promptTab = afterFilter.find(n => n && typeof n === 'object' && n.props?.id === 'curate-tab-prompt')
+  promptTab.props.onClick()
+  const promptNodes = flattenNodes(harness.getTree())
+  const restoreSdk = promptNodes.find(n => n && typeof n === 'object' && n.type === 'button' && n.props?.['aria-label'] === 'Restore tools:sdk')
+  assert.ok(restoreSdk)
+  assert.equal(restoreSdk.props.disabled, false)
+})
+
+test('CurateSection renders unified budget bar with live estimation and keyboard tab switching', async () => {
+  const harness = createReactHarness()
+  const plugin = loadClient(harness.React)
+  const budgetSnapshot = {
+    ...SAMPLE_SNAPSHOT,
+    sections: [
+      { name: 'harness:identity', order: -1000, bytes: 1000, hidden: false, overridden: false, appended: false, locked: false },
+      { name: 'tools:sdk', order: 5000, bytes: 10000, hidden: false, overridden: false, appended: false, locked: true },
+    ],
+    tools: [
+      { name: 'web_search', description: 'Search web', availability: 'eager', disclosure: 'full', bytes: 3000, fullBytes: 3000, summaryBytes: 2500, group: { id: 'builtin', kind: 'builtin', server: null, shortName: 'web_search' }, locked: false },
+      { name: 'mcp__rea__open', description: 'Open binary', availability: 'eager', disclosure: 'full', bytes: 6000, fullBytes: 6000, summaryBytes: 5500, group: { id: 'mcp:rea', kind: 'mcp', server: 'rea', shortName: 'open' }, locked: false },
+    ],
+    stats: {
+      toolCount: 2, hiddenToolCount: 0, summarizedToolCount: 0,
+      sdkBytes: 10000, visibleSdkBytes: 10000, sdkOverheadBytes: 1000, savedBytes: 0,
+      promptBytes: 11000, promptVisibleBytes: 11000, totalSavedBytes: 0,
+      nonSdkPromptBytes: 1000, nonSdkPromptVisibleBytes: 1000,
+      hiddenSectionCount: 0, overriddenSectionCount: 0, appendedCount: 0,
+    },
+  }
+  const { ctx, registrations, dictionaries } = createClientContext(async () => ({
+    ok: true,
+    value: { ok: true, value: budgetSnapshot },
+  }))
+  plugin.apply(ctx)
+  const section = registrations.find(entry => entry.options.name === 'settings.section')
+  const { rpc } = section.options.inject()
+  const en = dictionaries[0].copy.en
+  const zh = dictionaries[0].copy.zh
+  const t = key => { assert.ok(Object.hasOwn(en, key), 'missing EN: ' + key); assert.ok(Object.hasOwn(zh, key), 'missing ZH: ' + key); return en[key] }
+
+  harness.render(section.component, { t, rpc })
+  await new Promise(resolve => setTimeout(resolve, 20))
+  const initialNodes = flattenNodes(harness.getTree())
+  const initialTexts = initialNodes.filter(n => typeof n === 'string')
+  assert.ok(initialTexts.some(text => text.includes('Prompt text')))
+  assert.ok(initialTexts.some(text => text.includes('MCP SDK')))
+
+  const mcpSelect = initialNodes.find(n => n && typeof n === 'object' && n.type === 'select' && n.props?.['aria-label'] === 'Availability mcp__rea__open')
+  mcpSelect.props.onChange({ target: { value: 'on-demand' } })
+  const afterEditNodes = flattenNodes(harness.getTree())
+  const afterEditTexts = afterEditNodes.filter(n => typeof n === 'string')
+  assert.ok(afterEditTexts.some(text => text.startsWith('≈ ')))
+  assert.ok(afterEditTexts.some(text => text.includes('saved') && text.includes('%')))
+
+  const tablist = afterEditNodes.find(n => n && typeof n === 'object' && n.props?.role === 'tablist')
+  tablist.props.onKeyDown({ key: 'ArrowRight', preventDefault() {} })
+  const switchedNodes = flattenNodes(harness.getTree())
+  assert.ok(switchedNodes.some(n => n && typeof n === 'object' && n.props?.id === 'curate-panel-prompt'))
 })
