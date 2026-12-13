@@ -98,7 +98,14 @@ window.__ModuleLoader__.load({
       advancedNotes: 'Notes & limits',
       custom: 'Custom',
       confirmDiscard: 'Discard unsaved changes?',
-      savedUnconfirmed: 'Saved, but the new snapshot has not loaded yet. Select Refresh snapshot to confirm.',
+      confirmDiscardAction: 'Confirm discard',
+      confirmRefresh: 'Refreshing will overwrite your unsaved changes.',
+      confirmRefreshAction: 'Overwrite & refresh',
+      draftDriftNotice: 'The saved policy changed while this panel was closed. Choose whether to load the latest policy or keep editing your draft.',
+      useLatestConfig: 'Use latest',
+      keepDraft: 'Keep my draft',
+      retryConfirm: 'Retry check',
+      savedUnconfirmed: 'Changes were saved, but the updated snapshot is still loading.',
       bridgeNote: 'Curate bridge tools stay visible so search and describe always work.',
       invalidAppend: 'Every appended section needs a non-empty name and text, a finite order, and a unique name.',
       appendConflict: 'Appended section names cannot collide with an existing prompt section.',
@@ -138,10 +145,10 @@ window.__ModuleLoader__.load({
       save: 'Save',
       apply: 'Apply',
       cancel: 'Cancel',
-      saving: 'Saving…',
+      saving: 'Saving and applying policy…',
       discard: 'Discard',
       unsaved: 'Unsaved changes',
-      saved: 'Saved. Curation restarts with the new policy.',
+      saved: 'Saved. Changes take effect on the next turn.',
       saveFailed: 'Could not save configuration.',
       disclosureNote: 'Hiding is disclosure, not authorization. A program that already knows a hidden name can still call it; use DSH permissions for boundaries.',
       completeNote: 'A complete prompt section replaces the assembled prompt after this plugin runs, so it cannot be hidden or extended here.',
@@ -228,7 +235,14 @@ window.__ModuleLoader__.load({
       advancedNotes: '限制说明',
       custom: '自定义',
       confirmDiscard: '放弃未保存的改动？',
-      savedUnconfirmed: '已保存，但新快照尚未取回。点击“刷新快照”确认最新状态。',
+      confirmDiscardAction: '确认放弃',
+      confirmRefresh: '刷新快照将覆盖当前未保存的改动。',
+      confirmRefreshAction: '覆盖并刷新',
+      draftDriftNotice: '后台配置在你离开期间已变更，请选择采用最新配置或继续编辑当前草稿。',
+      useLatestConfig: '采用最新配置',
+      keepDraft: '继续编辑草稿',
+      retryConfirm: '重试确认',
+      savedUnconfirmed: '策略已保存，但新快照仍在加载中。',
       bridgeNote: 'Curate 的桥工具始终可见，检索与描述才能一直工作。',
       invalidAppend: '每个追加段落都需要非空名称与文本、有限的顺序值，并且名称不能重复。',
       appendConflict: '追加段落的名称不能与已有提示词段落重名。',
@@ -268,10 +282,10 @@ window.__ModuleLoader__.load({
       save: '保存',
       apply: '应用',
       cancel: '取消',
-      saving: '保存中…',
+      saving: '正在保存并应用策略…',
       discard: '放弃',
       unsaved: '有未保存的改动',
-      saved: '已保存，新的策略会随 Curate 重启生效。',
+      saved: '已保存，将在下一轮对话生效。',
       saveFailed: '保存配置失败。',
       disclosureNote: '隐藏只是披露控制，不是授权。知道隐藏名字的程序仍然可以调用它；安全边界请使用 DSH 权限。',
       completeNote: 'complete 提示词段落会在本插件之后替换整个装配，因此这里无法关闭或追加它。',
@@ -552,6 +566,30 @@ window.__ModuleLoader__.load({
       }
     }
 
+    function createUiStore() {
+      const state = {
+        draft: null,
+        baseConfigHash: null,
+        activeTab: 'capabilities',
+        filter: '',
+        sortMode: 'bytes',
+        statusFilter: 'all',
+        expandedGroups: {},
+        showEmptySections: false,
+        reset() {
+          this.draft = null
+          this.baseConfigHash = null
+          this.activeTab = 'capabilities'
+          this.filter = ''
+          this.sortMode = 'bytes'
+          this.statusFilter = 'all'
+          this.expandedGroups = {}
+          this.showEmptySections = false
+        },
+      }
+      return state
+    }
+
     function styles() {
       return h('style', null, [
         '.curate-page{display:flex;flex-direction:column;gap:14px;color:var(--dsw-alias-label-primary);font-size:14px;line-height:1.5}',
@@ -714,32 +752,52 @@ window.__ModuleLoader__.load({
 
     function CurateSection(props) {
       const { t, rpc } = props
+      const storeRef = React.useRef(null)
+      if (storeRef.current === null) storeRef.current = props.store ?? createUiStore()
+      const uiStore = storeRef.current
       const [snapshot, setSnapshot] = React.useState(null)
-      const [draft, setDraft] = React.useState(null)
+      const [draft, setDraft] = React.useState(() => uiStore.draft === null ? null : clone(uiStore.draft))
       const [status, setStatus] = React.useState('loading')
       const [refreshing, setRefreshing] = React.useState(false)
       const [error, setError] = React.useState(null)
       const [notice, setNotice] = React.useState(null)
       const [saving, setSaving] = React.useState(false)
-      const [filter, setFilter] = React.useState('')
+      const [confirmAction, setConfirmAction] = React.useState(null)
+      const [draftDrift, setDraftDrift] = React.useState(false)
+      const [unconfirmedTarget, setUnconfirmedTarget] = React.useState(null)
+      const [filter, setFilter] = React.useState(() => uiStore.filter)
       const [sectionPanel, setSectionPanel] = React.useState(null)
       const [sectionCache, setSectionCache] = React.useState({})
-      const [showEmptySections, setShowEmptySections] = React.useState(false)
+      const [showEmptySections, setShowEmptySections] = React.useState(() => uiStore.showEmptySections)
       const [appendTouched, setAppendTouched] = React.useState(false)
-      const [activeTab, setActiveTab] = React.useState('capabilities')
-      const [sortMode, setSortMode] = React.useState('bytes')
-      const [statusFilter, setStatusFilter] = React.useState('all')
-      const [expandedGroups, setExpandedGroups] = React.useState({})
+      const [activeTab, setActiveTab] = React.useState(() => uiStore.activeTab)
+      const [sortMode, setSortMode] = React.useState(() => uiStore.sortMode)
+      const [statusFilter, setStatusFilter] = React.useState(() => uiStore.statusFilter)
+      const [expandedGroups, setExpandedGroups] = React.useState(() => uiStore.expandedGroups)
       const tRef = React.useRef(t)
       tRef.current = t
       const loadSeqRef = React.useRef(0)
       const editSeqRef = React.useRef(0)
       const mountedRef = React.useRef(true)
+      const snapshotRef = React.useRef(null)
+      snapshotRef.current = snapshot
 
-      const load = React.useCallback(async () => {
+      function syncDraftStore(nextDraft, baseSnap) {
+        if (nextDraft === null || baseSnap === null || sameConfig(nextDraft, baseSnap.config)) {
+          uiStore.draft = null
+          uiStore.baseConfigHash = null
+        } else {
+          uiStore.draft = clone(nextDraft)
+          if (uiStore.baseConfigHash === null) uiStore.baseConfigHash = baseSnap.configHash
+        }
+      }
+
+      const load = React.useCallback(async (options) => {
+        const forceReset = options?.forceReset === true
         const seq = ++loadSeqRef.current
         setRefreshing(true)
         setError(null)
+        setConfirmAction(null)
         try {
           const result = await rpc('snapshot')
           if (seq !== loadSeqRef.current) return
@@ -749,7 +807,16 @@ window.__ModuleLoader__.load({
             throw new Error(tRef.current('loadFailed'))
           }
           setSnapshot(value)
-          setDraft(clone(value.config))
+          if (forceReset || uiStore.draft === null) {
+            setDraft(clone(value.config))
+            uiStore.draft = null
+            uiStore.baseConfigHash = null
+            setDraftDrift(false)
+          } else {
+            setDraft(clone(uiStore.draft))
+            setDraftDrift(uiStore.baseConfigHash !== null && uiStore.baseConfigHash !== value.configHash)
+          }
+          setUnconfirmedTarget(null)
           setSectionPanel(null)
           setSectionCache({})
           setAppendTouched(false)
@@ -761,13 +828,20 @@ window.__ModuleLoader__.load({
         } finally {
           if (seq === loadSeqRef.current) setRefreshing(false)
         }
-      }, [rpc])
+      }, [rpc, uiStore])
 
       React.useEffect(() => {
         mountedRef.current = true
         void load()
         return () => { mountedRef.current = false; loadSeqRef.current += 1; editSeqRef.current += 1 }
       }, [load])
+
+      uiStore.activeTab = activeTab
+      uiStore.filter = filter
+      uiStore.sortMode = sortMode
+      uiStore.statusFilter = statusFilter
+      uiStore.expandedGroups = expandedGroups
+      uiStore.showEmptySections = showEmptySections
 
       const dirty = snapshot !== null && draft !== null && !sameConfig(draft, snapshot.config)
       const editorDirty = false
@@ -777,10 +851,13 @@ window.__ModuleLoader__.load({
           if (current === null) return current
           const next = clone(current)
           mutator(next)
+          syncDraftStore(next, snapshotRef.current)
           return next
         })
         setNotice(null)
         setError(null)
+        setConfirmAction(null)
+        setUnconfirmedTarget(null)
       }
 
       function effectiveTool(name, row) {
@@ -933,6 +1010,8 @@ window.__ModuleLoader__.load({
         setSaving(true)
         setError(null)
         setNotice(null)
+        setConfirmAction(null)
+        setUnconfirmedTarget(null)
         const confirm = async target => {
           for (let attempt = 0; attempt < 6; attempt += 1) {
             try {
@@ -949,14 +1028,19 @@ window.__ModuleLoader__.load({
           if (result?.ok === true) {
             setSnapshot(current => current === null ? current : { ...current, config: result.value.config, configHash: result.value.configHash })
             setDraft(clone(result.value.config))
+            uiStore.draft = null
+            uiStore.baseConfigHash = null
+            setDraftDrift(false)
             setSectionPanel(null)
             setAppendTouched(false)
             const confirmed = await confirm(result.value.config)
             if (!mountedRef.current) return
             if (confirmed !== undefined) {
               setSnapshot(confirmed)
+              setUnconfirmedTarget(null)
               setNotice(tRef.current('saved'))
             } else {
+              setUnconfirmedTarget(result.value.config)
               setNotice(tRef.current('savedUnconfirmed'))
             }
           } else if (result?.error?.transport === true) {
@@ -965,6 +1049,10 @@ window.__ModuleLoader__.load({
             if (confirmed !== undefined) {
               setSnapshot(confirmed)
               setDraft(clone(confirmed.config))
+              uiStore.draft = null
+              uiStore.baseConfigHash = null
+              setDraftDrift(false)
+              setUnconfirmedTarget(null)
               setSectionPanel(null)
               setAppendTouched(false)
               setNotice(tRef.current('saved'))
@@ -980,6 +1068,43 @@ window.__ModuleLoader__.load({
         } finally {
           if (mountedRef.current) setSaving(false)
         }
+      }
+
+      async function retryConfirmSave() {
+        if (unconfirmedTarget === null || refreshing || saving) return
+        setRefreshing(true)
+        setError(null)
+        try {
+          const check = await rpc('snapshot')
+          if (!mountedRef.current) return
+          if (check?.ok === true && sameConfig(check.value.config, unconfirmedTarget)) {
+            setSnapshot(check.value)
+            setDraft(clone(check.value.config))
+            setUnconfirmedTarget(null)
+            setNotice(tRef.current('saved'))
+          } else if (check?.ok === true) {
+            setSnapshot(check.value)
+            setDraft(clone(check.value.config))
+            setUnconfirmedTarget(null)
+          } else {
+            setError(formatRpcError(check?.error, tRef.current, 'loadFailed'))
+          }
+        } finally {
+          if (mountedRef.current) setRefreshing(false)
+        }
+      }
+
+      function applyDiscard() {
+        if (snapshot === null) return
+        setDraft(clone(snapshot.config))
+        uiStore.draft = null
+        uiStore.baseConfigHash = null
+        setDraftDrift(false)
+        setConfirmAction(null)
+        setNotice(null)
+        setError(null)
+        setSectionPanel(null)
+        setAppendTouched(false)
       }
 
       const tools = snapshot === null || draft === null ? [] : union(
@@ -1106,8 +1231,11 @@ window.__ModuleLoader__.load({
       const appendIssue = draft === null ? null : appendProblem(draft, existingSectionSet)
       const saveBlocked = saving || appendIssue !== null
 
-      function confirmDiscard() {
-        return dirty || editorDirty ? window.confirm(t('confirmDiscard')) : true
+      function onInlineConfirmKeyDown(event) {
+        if (event.key === 'Escape') {
+          event.stopPropagation?.()
+          setConfirmAction(null)
+        }
       }
 
       function onTabKeyDown(event) {
@@ -1131,14 +1259,38 @@ window.__ModuleLoader__.load({
               : null,
             h('button', {
               type: 'button', className: 'curate-button', disabled: refreshing || saving,
-              onClick: () => { if (confirmDiscard()) void load() },
+              onClick: () => { if (dirty) setConfirmAction('refresh'); else void load({ forceReset: true }) },
             }, t('refresh')))),
+        confirmAction === 'refresh' ? h('div', {
+          className: 'curate-banner', role: 'alert', onKeyDown: onInlineConfirmKeyDown,
+          style: { display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+        },
+          h('span', null, t('confirmRefresh')),
+          h('div', { className: 'curate-actions' },
+            h('button', { type: 'button', className: 'curate-button curate-button-primary', onClick: () => { void load({ forceReset: true }) } }, t('confirmRefreshAction')),
+            h('button', { type: 'button', className: 'curate-button', onClick: () => setConfirmAction(null) }, t('cancel')))) : null,
+        draftDrift ? h('div', {
+          className: 'curate-banner curate-banner-error', role: 'alert',
+          style: { display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+        },
+          h('span', null, t('draftDriftNotice')),
+          h('div', { className: 'curate-actions' },
+            h('button', { type: 'button', className: 'curate-button curate-button-primary', onClick: applyDiscard }, t('useLatestConfig')),
+            h('button', {
+              type: 'button', className: 'curate-button',
+              onClick: () => { uiStore.baseConfigHash = snapshot?.configHash ?? null; setDraftDrift(false) },
+            }, t('keepDraft')))) : null,
         refreshing ? h('div', { className: 'curate-banner', role: 'status' }, t('loading')) : null,
         status === 'error' ? h('div', { className: 'curate-banner curate-banner-error' },
           h('div', null, error ?? t('loadFailed')),
           h('div', { style: { marginTop: 8 } },
-            h('button', { type: 'button', className: 'curate-button', onClick: () => { void load() } }, t('retry')))) : null,
-        notice !== null ? h('div', { className: 'curate-banner curate-banner-success', role: 'status' }, notice) : null,
+            h('button', { type: 'button', className: 'curate-button', onClick: () => { void load({ forceReset: false }) } }, t('retry')))) : null,
+        notice !== null ? h('div', {
+          className: 'curate-banner ' + (unconfirmedTarget !== null ? '' : 'curate-banner-success'), role: 'status',
+          style: unconfirmedTarget !== null ? { display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8 } : undefined,
+        },
+          h('span', null, notice),
+          unconfirmedTarget !== null ? h('button', { type: 'button', className: 'curate-button', disabled: refreshing, onClick: () => { void retryConfirmSave() } }, t('retryConfirm')) : null) : null,
         error !== null && status !== 'error' ? h('div', { className: 'curate-banner curate-banner-error', role: 'alert' }, error) : null,
         status === 'ready' && snapshot?.observedAt === null ? h('div', { className: 'curate-banner' }, t('noAssembly')) : null,
         status === 'ready' && budget !== null && snapshot?.observedAt !== null
@@ -1381,14 +1533,20 @@ window.__ModuleLoader__.load({
           h('details', { className: 'curate-details' },
             h('summary', null, t('advancedNotes')),
             h('p', null, t('completeNote')))) : null,
-        saving || dirty || editorDirty ? h('div', { className: 'curate-savebar' },
-          h('span', { role: 'status' }, saving ? t('saving') : (error ?? t('unsaved'))),
-          h('div', { className: 'curate-actions' },
-            h('button', {
-              type: 'button', className: 'curate-button', disabled: saving,
-              onClick: () => { if (confirmDiscard()) { setDraft(clone(snapshot.config)); setNotice(null); setError(null); setSectionPanel(null); setAppendTouched(false) } },
-            }, t('discard')),
-            h('button', { type: 'button', className: 'curate-button curate-button-primary', disabled: saveBlocked, onClick: () => { void save() } }, saving ? t('saving') : t('save')))) : null)
+        saving || dirty || editorDirty ? h('div', { className: 'curate-savebar', onKeyDown: confirmAction === 'discard' ? onInlineConfirmKeyDown : undefined },
+          confirmAction === 'discard'
+            ? h('span', { role: 'status' }, t('confirmDiscard'))
+            : h('span', { role: 'status' }, saving ? t('saving') : (error ?? t('unsaved'))),
+          confirmAction === 'discard'
+            ? h('div', { className: 'curate-actions' },
+                h('button', { type: 'button', className: 'curate-button', onClick: () => setConfirmAction(null) }, t('cancel')),
+                h('button', { type: 'button', className: 'curate-button curate-button-primary', onClick: applyDiscard }, t('confirmDiscardAction')))
+            : h('div', { className: 'curate-actions' },
+                h('button', {
+                  type: 'button', className: 'curate-button', disabled: saving,
+                  onClick: () => setConfirmAction('discard'),
+                }, t('discard')),
+                h('button', { type: 'button', className: 'curate-button curate-button-primary', disabled: saveBlocked, onClick: () => { void save() } }, saving ? t('saving') : t('save')))) : null)
     }
 
     return {
@@ -1397,13 +1555,15 @@ window.__ModuleLoader__.load({
         const t = ctx.locale.bind(NS)
         ctx.effect(() => ctx.locale.register(NS, { en: EN, zh: ZH }), 'curate: settings dictionaries')
         const rpc = createRpc(ctx)
+        const store = createUiStore()
+        ctx.effect(() => () => store.reset(), 'curate: ui draft store')
         ctx.slots.inject('settings.section', () => ctx.slots.register({
           name: 'settings.section',
           id: 'curate',
           order: 60,
           label: () => t('nav'),
           locale: NS,
-          inject: () => ({ rpc }),
+          inject: () => ({ rpc, store }),
         }, CurateSection))
         ctx.slots.inject('settings.section.icon', () => ctx.slots.register({
           name: 'settings.section.icon', id: 'curate', locale: NS,

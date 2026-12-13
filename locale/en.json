@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Curate",
-    "description": "Trim or rewrite PTC system prompt sections and disclose program bindings on demand from Settings → Curate. Hiding controls disclosure, not authorization.",
+    "description": "Review a unified context budget, disclose grouped tool bindings on demand, and preview or edit PTC system prompt sections from Settings → Curate. Hiding controls disclosure, not authorization.",
     "detail": "docs/DETAIL.md"
   }
 }

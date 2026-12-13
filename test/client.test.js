@@ -555,3 +555,76 @@ test('CurateSection supports read-only section preview, empty section folding, s
   const orderInput = afterMove.find(n => n && typeof n === 'object' && n.type === 'input' && n.props?.type === 'number')
   assert.equal(orderInput.props.value, 100)
 })
+
+test('client.js uses inline confirmation (never window.confirm) and preserves unsaved draft across unmount/remount with drift detection', async () => {
+  const source = readFileSync(new URL('../client.js', import.meta.url), 'utf8')
+  assert.equal(source.includes('window.confirm'), false)
+
+  let activeSnap = {
+    ...SAMPLE_SNAPSHOT,
+    configHash: 'hash-v1',
+    config: { prompt: { hidden: [], overrides: {}, append: [] }, capabilities: { defaultAvailability: 'eager', defaultDisclosure: 'full', items: {} } },
+  }
+  const { ctx, registrations, dictionaries } = createClientContext(async (operation) => {
+    if (operation === 'snapshot') return { ok: true, value: { ok: true, value: activeSnap } }
+    return { ok: true, value: { ok: true, value: {} } }
+  })
+  const en = dictionaries[0]?.copy?.en
+  const harness1 = createReactHarness()
+  const plugin = loadClient(harness1.React)
+  plugin.apply(ctx)
+  const section = registrations.find(entry => entry.options.name === 'settings.section')
+  const injected = section.options.inject()
+  assert.ok(injected.store)
+  const enDict = dictionaries[0].copy.en
+  const zhDict = dictionaries[0].copy.zh
+  const t = key => { assert.ok(Object.hasOwn(enDict, key), 'missing EN: ' + key); assert.ok(Object.hasOwn(zhDict, key), 'missing ZH: ' + key); return enDict[key] }
+
+  // First mount: edit default policy and switch to prompt tab
+  harness1.render(section.component, { t, ...injected })
+  await new Promise(resolve => setTimeout(resolve, 20))
+  const nodes1 = flattenNodes(harness1.getTree())
+  const defSelect = nodes1.find(n => n && typeof n === 'object' && n.type === 'select' && n.props?.['aria-label'] === 'Default policy')
+  defSelect.props.onChange({ target: { value: 'on-demand' } })
+  const promptTab = flattenNodes(harness1.getTree()).find(n => n && typeof n === 'object' && n.props?.id === 'curate-tab-prompt')
+  promptTab.props.onClick()
+
+  // Inline confirm on Discard (no window.confirm) and Escape cancels it
+  const discardBtn = flattenNodes(harness1.getTree()).find(n => n && typeof n === 'object' && n.type === 'button' && n.children?.includes('Discard'))
+  discardBtn.props.onClick()
+  const confirming = flattenNodes(harness1.getTree())
+  assert.ok(confirming.includes('Discard unsaved changes?'))
+  const savebar = confirming.find(n => n && typeof n === 'object' && n.props?.className === 'curate-savebar')
+  savebar.props.onKeyDown({ key: 'Escape', stopPropagation() {} })
+  assert.equal(flattenNodes(harness1.getTree()).includes('Confirm discard'), false)
+
+  // Simulate unmount & remount with same configHash -> draft & activeTab preserved
+  const harness2 = createReactHarness()
+  const plugin2 = loadClient(harness2.React)
+  const { ctx: ctx2, registrations: regs2 } = createClientContext(async () => ({ ok: true, value: { ok: true, value: activeSnap } }))
+  plugin2.apply(ctx2)
+  const section2 = regs2.find(entry => entry.options.name === 'settings.section')
+  harness2.render(section2.component, { t, rpc: injected.rpc, store: injected.store })
+  await new Promise(resolve => setTimeout(resolve, 20))
+  const remounted = flattenNodes(harness2.getTree())
+  assert.ok(remounted.some(n => n && typeof n === 'object' && n.props?.id === 'curate-panel-prompt'))
+  assert.ok(remounted.some(n => n && typeof n === 'object' && n.props?.className === 'curate-savebar'))
+  assert.equal(remounted.includes(enDict.draftDriftNotice), false)
+
+  // Simulate backend configHash drift -> surfaces non-destructive drift banner
+  activeSnap = { ...activeSnap, configHash: 'hash-v2' }
+  const harness3 = createReactHarness()
+  const plugin3 = loadClient(harness3.React)
+  const { ctx: ctx3, registrations: regs3 } = createClientContext(async () => ({ ok: true, value: { ok: true, value: activeSnap } }))
+  plugin3.apply(ctx3)
+  const section3 = regs3.find(entry => entry.options.name === 'settings.section')
+  harness3.render(section3.component, { t, rpc: injected.rpc, store: injected.store })
+  await new Promise(resolve => setTimeout(resolve, 20))
+  const drifted = flattenNodes(harness3.getTree())
+  assert.ok(drifted.includes(enDict.draftDriftNotice))
+  const useLatestBtn = drifted.find(n => n && typeof n === 'object' && n.type === 'button' && n.children?.includes('Use latest'))
+  useLatestBtn.props.onClick()
+  const resolved = flattenNodes(harness3.getTree())
+  assert.equal(resolved.includes(enDict.draftDriftNotice), false)
+  assert.equal(resolved.some(n => n && typeof n === 'object' && n.props?.className === 'curate-savebar'), false)
+})
