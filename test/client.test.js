@@ -330,11 +330,15 @@ test('CurateSection keeps locked bridge tools eager, allows restoring hidden too
   await new Promise(resolve => setTimeout(resolve, 20))
   const nodes = flattenNodes(harness.getTree())
 
-  const bridgeSelect = nodes.find(n => n && typeof n === 'object' && n.type === 'select' && n.props?.['aria-label'] === 'Availability curate_search')
-  assert.equal(bridgeSelect?.props.value, 'eager')
+  const curateToggle = nodes.find(n => n && typeof n === 'object' && n.type === 'button' && n.props?.className === 'curate-group-toggle' && flattenNodes(n).includes('Curate (fixed)'))
+  assert.ok(curateToggle)
+  curateToggle.props.onClick()
+  const withCurate = flattenNodes(harness.getTree())
+  const bridgeSelect = withCurate.find(n => n && typeof n === 'object' && n.type === 'select' && n.props?.['aria-label'] === 'Exposure for curate_search')
+  assert.equal(bridgeSelect?.props.value, 'eager:full')
   assert.equal(bridgeSelect?.props.disabled, true)
 
-  const resetBtn = nodes.find(n => n && typeof n === 'object' && n.type === 'button' && n.props?.['aria-label'] === 'Reset web_search')
+  const resetBtn = withCurate.find(n => n && typeof n === 'object' && n.type === 'button' && n.props?.['aria-label'] === 'Reset web_search')
   assert.ok(resetBtn)
   resetBtn.props.onClick()
   const afterReset = flattenNodes(harness.getTree())
@@ -392,7 +396,7 @@ test('CurateSection renders unified budget bar with live estimation and keyboard
   assert.ok(initialTexts.some(text => text.includes('Prompt text')))
   assert.ok(initialTexts.some(text => text.includes('MCP SDK')))
 
-  const mcpSelect = initialNodes.find(n => n && typeof n === 'object' && n.type === 'select' && n.props?.['aria-label'] === 'Availability mcp__rea__open')
+  const mcpSelect = initialNodes.find(n => n && typeof n === 'object' && n.type === 'select' && n.props?.['aria-label'] === 'Exposure for mcp__rea__open')
   mcpSelect.props.onChange({ target: { value: 'on-demand' } })
   const afterEditNodes = flattenNodes(harness.getTree())
   const afterEditTexts = afterEditNodes.filter(n => typeof n === 'string')
@@ -403,4 +407,71 @@ test('CurateSection renders unified budget bar with live estimation and keyboard
   tablist.props.onKeyDown({ key: 'ArrowRight', preventDefault() {} })
   const switchedNodes = flattenNodes(harness.getTree())
   assert.ok(switchedNodes.some(n => n && typeof n === 'object' && n.props?.id === 'curate-panel-prompt'))
+})
+
+test('CurateSection supports source grouping, batch tier edits, byte sorting, status filters, presets, and contextual disclosure notice', async () => {
+  const harness = createReactHarness()
+  const plugin = loadClient(harness.React)
+  const manyTools = [
+    { name: 'read', description: 'Read file', availability: 'eager', disclosure: 'full', bytes: 500, fullBytes: 500, summaryBytes: 400, group: { id: 'builtin', kind: 'builtin', server: null, shortName: 'read' }, locked: false },
+    { name: 'bash', description: 'Run shell', availability: 'eager', disclosure: 'full', bytes: 2000, fullBytes: 2000, summaryBytes: 1500, group: { id: 'builtin', kind: 'builtin', server: null, shortName: 'bash' }, locked: false },
+    { name: 'mcp__rea__open', description: 'Open bin', availability: 'eager', disclosure: 'full', bytes: 4000, fullBytes: 4000, summaryBytes: 3500, group: { id: 'mcp:rea', kind: 'mcp', server: 'rea', shortName: 'open' }, locked: false },
+    { name: 'mcp__rea__dump', description: 'Dump mem', availability: 'eager', disclosure: 'full', bytes: 3000, fullBytes: 3000, summaryBytes: 2800, group: { id: 'mcp:rea', kind: 'mcp', server: 'rea', shortName: 'dump' }, locked: false },
+    { name: 'curate_search', description: 'Search', availability: 'eager', disclosure: 'full', bytes: 200, fullBytes: 200, summaryBytes: 200, group: { id: 'curate', kind: 'curate', server: null, shortName: 'curate_search' }, locked: true },
+  ]
+  const snap = {
+    ...SAMPLE_SNAPSHOT,
+    tools: manyTools,
+    stats: {
+      ...SAMPLE_SNAPSHOT.stats,
+      toolCount: manyTools.length,
+      sdkBytes: 10000, visibleSdkBytes: 10000, sdkOverheadBytes: 300,
+      promptBytes: 10048, promptVisibleBytes: 10048, nonSdkPromptBytes: 48, nonSdkPromptVisibleBytes: 48,
+    },
+  }
+  const { ctx, registrations, dictionaries } = createClientContext(async () => ({ ok: true, value: { ok: true, value: snap } }))
+  plugin.apply(ctx)
+  const section = registrations.find(entry => entry.options.name === 'settings.section')
+  const { rpc } = section.options.inject()
+  const en = dictionaries[0].copy.en
+  const zh = dictionaries[0].copy.zh
+  const t = key => { assert.ok(Object.hasOwn(en, key), 'missing EN: ' + key); assert.ok(Object.hasOwn(zh, key), 'missing ZH: ' + key); return en[key] }
+
+  harness.render(section.component, { t, rpc })
+  await new Promise(resolve => setTimeout(resolve, 20))
+  const nodes = flattenNodes(harness.getTree())
+
+  // Disclosure warning hidden until something is disabled
+  assert.equal(nodes.includes(en.disclosureNote), false)
+  // Groups sorted by byte size descending: MCP · rea (7000) before Built-in tools (2500), Curate (fixed) last
+  const groupLabels = nodes
+    .filter(n => n && typeof n === 'object' && n.props?.className === 'curate-group-toggle')
+    .map(n => flattenNodes(n).find(x => typeof x === 'string' && x !== '▾' && x !== '▸'))
+  assert.deepEqual(groupLabels, ['MCP · rea', 'Built-in tools', 'Curate (fixed)'])
+
+  // Tools inside Built-in sorted by bytes desc: bash (2000) before read (500)
+  const renderedNames = nodes.filter(n => n && typeof n === 'object' && n.props?.className === 'curate-name').map(n => n.props.title)
+  assert.ok(renderedNames.indexOf('bash') < renderedNames.indexOf('read'))
+
+  // Batch set MCP · rea to disabled -> triggers contextual disclosure notice
+  const mcpBatch = nodes.find(n => n && typeof n === 'object' && n.type === 'select' && n.props?.['aria-label'] === 'Set group tier MCP · rea')
+  assert.ok(mcpBatch)
+  mcpBatch.props.onChange({ target: { value: 'disabled' } })
+  const afterBatch = flattenNodes(harness.getTree())
+  assert.ok(afterBatch.includes(en.disclosureNote))
+
+  // Status filter 'Custom' shows only the 2 MCP tools
+  const customPill = afterBatch.find(n => n && typeof n === 'object' && n.props?.className === 'curate-pill' && flattenNodes(n).some(x => typeof x === 'string' && x.startsWith('Custom')))
+  customPill.props.onClick()
+  const customOnly = flattenNodes(harness.getTree())
+  const customNames = customOnly.filter(n => n && typeof n === 'object' && n.props?.className === 'curate-name').map(n => n.props.title)
+  assert.deepEqual(customNames.sort(), ['mcp__rea__dump', 'mcp__rea__open'])
+
+  // Preset 'core-only' sets default on-demand and keeps read/bash eager without auto-saving
+  const presetSelect = customOnly.find(n => n && typeof n === 'object' && n.type === 'select' && n.props?.['aria-label'] === 'Quick presets')
+  presetSelect.props.onChange({ target: { value: 'core-only' } })
+  const afterPreset = flattenNodes(harness.getTree())
+  const defaultSelect = afterPreset.find(n => n && typeof n === 'object' && n.type === 'select' && n.props?.['aria-label'] === 'Default policy')
+  assert.equal(defaultSelect.props.value, 'on-demand')
+  assert.equal(afterPreset.includes(en.disclosureNote), false)
 })

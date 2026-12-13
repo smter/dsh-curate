@@ -54,6 +54,31 @@ window.__ModuleLoader__.load({
       budgetToolsSummary: 'tools',
       tabCapabilities: 'Capabilities',
       tabPrompt: 'Prompt sections',
+      tierFull: 'Visible (full)',
+      tierSummary: 'Summary only',
+      tierOnDemand: 'On demand',
+      tierDisabled: 'Disabled',
+      tierFollowDefault: 'Follow default',
+      tierMixed: 'Mixed · set all…',
+      defaultTier: 'Default policy',
+      quickPresets: 'Quick presets',
+      presetPlaceholder: 'Apply preset…',
+      presetAllVisible: 'All visible (default)',
+      presetCoreOnly: 'Core tools visible · rest on demand',
+      presetAllOnDemand: 'All on demand',
+      sortBy: 'Sort',
+      sortBytes: 'Size (largest)',
+      sortName: 'Name (A–Z)',
+      filterAll: 'All',
+      filterCustom: 'Custom',
+      filterEager: 'Visible',
+      filterDisabled: 'Disabled',
+      groupBuiltin: 'Built-in tools',
+      groupCurate: 'Curate (fixed)',
+      groupBatchLabel: 'Set group tier',
+      filteredBatchPrefix: 'Matching',
+      filteredBatchAction: 'Set matched…',
+      toolTierLabel: 'Exposure for',
       custom: 'Custom',
       confirmDiscard: 'Discard unsaved changes?',
       savedUnconfirmed: 'Saved, but the new snapshot has not loaded yet. Select Refresh snapshot to confirm.',
@@ -142,6 +167,31 @@ window.__ModuleLoader__.load({
       budgetToolsSummary: '个工具',
       tabCapabilities: '能力披露',
       tabPrompt: '提示词段落',
+      tierFull: '完整可见',
+      tierSummary: '仅摘要',
+      tierOnDemand: '按需检索',
+      tierDisabled: '隐藏禁用',
+      tierFollowDefault: '跟随默认',
+      tierMixed: '混合 · 整组设为…',
+      defaultTier: '默认档位',
+      quickPresets: '快捷策略',
+      presetPlaceholder: '套用预设…',
+      presetAllVisible: '全部可见（默认）',
+      presetCoreOnly: '核心工具常驻 · 其余按需',
+      presetAllOnDemand: '全部按需',
+      sortBy: '排序',
+      sortBytes: '按字节降序',
+      sortName: '按名称',
+      filterAll: '全部',
+      filterCustom: '已自定义',
+      filterEager: '常驻可见',
+      filterDisabled: '已禁用',
+      groupBuiltin: '内置工具',
+      groupCurate: 'Curate 固定',
+      groupBatchLabel: '整组批量设置',
+      filteredBatchPrefix: '当前匹配',
+      filteredBatchAction: '批量设为…',
+      toolTierLabel: '暴露档位：',
       custom: '自定义',
       confirmDiscard: '放弃未保存的改动？',
       savedUnconfirmed: '已保存，但新快照尚未取回。点击“刷新快照”确认最新状态。',
@@ -208,9 +258,36 @@ window.__ModuleLoader__.load({
 
     const EMPTY = { prompt: { hidden: [], overrides: {}, append: [] }, capabilities: { defaultAvailability: 'eager', defaultDisclosure: 'full', items: {} } }
     const clone = value => JSON.parse(JSON.stringify(value))
-    const available = ['eager', 'on-demand', 'disabled']
-    const AVAILABILITY_LABEL = { eager: 'eager', 'on-demand': 'onDemand', disabled: 'disabled' }
-    const disclosed = ['full', 'summary']
+    const TIERS = ['eager:full', 'eager:summary', 'on-demand', 'disabled']
+    const TIER_LABEL = { 'eager:full': 'tierFull', 'eager:summary': 'tierSummary', 'on-demand': 'tierOnDemand', disabled: 'tierDisabled' }
+    const CORE_BUILTIN_TOOLS = new Set(['read', 'write', 'edit', 'apply_patch', 'bash', 'glob', 'grep'])
+
+    function toTier(availability, disclosure) {
+      if (availability === 'disabled') return 'disabled'
+      if (availability === 'on-demand') return 'on-demand'
+      return disclosure === 'summary' ? 'eager:summary' : 'eager:full'
+    }
+
+    function fromTier(tier) {
+      if (tier === 'disabled') return { availability: 'disabled', disclosure: 'full' }
+      if (tier === 'on-demand') return { availability: 'on-demand', disclosure: 'full' }
+      if (tier === 'eager:summary') return { availability: 'eager', disclosure: 'summary' }
+      return { availability: 'eager', disclosure: 'full' }
+    }
+
+    function classifyGroup(name, row) {
+      if (row?.group && typeof row.group.id === 'string') return row.group
+      if (row?.locked === true) return { id: 'curate', kind: 'curate', server: null, shortName: name }
+      const match = /^mcp__(.+?)__(.+)$/.exec(name)
+      if (match !== null) return { id: 'mcp:' + match[1], kind: 'mcp', server: match[1], shortName: match[2] }
+      return { id: 'builtin', kind: 'builtin', server: null, shortName: name }
+    }
+
+    function groupDisplayName(group, t) {
+      if (group.kind === 'curate') return t('groupCurate')
+      if (group.kind === 'mcp') return 'MCP · ' + group.server
+      return t('groupBuiltin')
+    }
     const RETRYABLE_RPC_CODES = new Set([
       'gateway/service-unavailable',
       'gateway/definition-unavailable',
@@ -438,10 +515,25 @@ window.__ModuleLoader__.load({
         '.curate-card{border:1px solid var(--dsw-alias-settings-card-stroke,var(--dsw-alias-border-l2));border-radius:12px;padding:14px;background:var(--dsw-alias-settings-card-fill,transparent);display:flex;flex-direction:column;gap:12px}',
         '.curate-card h3{margin:0;font-size:15px;font-weight:600}',
         '.curate-note{margin:0;color:var(--dsw-alias-label-tertiary);font-size:12px}',
-        '.curate-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px 12px;padding:10px 0;border-top:1px solid var(--dsw-alias-border-l2)}',
-        '.curate-main{min-width:0;display:flex;flex-direction:column;gap:2px}',
-        '.curate-name{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px;overflow-wrap:anywhere}',
-        '.curate-desc{color:var(--dsw-alias-label-tertiary);font-size:12px;overflow-wrap:anywhere}',
+        '.curate-toolbar{display:flex;flex-direction:column;gap:8px}',
+        '.curate-toolbar-row{display:flex;flex-wrap:wrap;align-items:flex-end;gap:8px}',
+        '.curate-pills{display:flex;flex-wrap:wrap;align-items:center;gap:6px}',
+        '.curate-pill{border:1px solid var(--dsw-alias-border-l2);background:transparent;color:var(--dsw-alias-label-secondary);border-radius:999px;padding:2px 10px;font-size:11px;cursor:pointer}',
+        '.curate-pill:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}',
+        '.curate-pill[aria-pressed="true"]{border-color:var(--dsw-alias-button-primary-fill);background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary);font-weight:500}',
+        '.curate-pill:focus-visible{outline:2px solid var(--dsw-alias-button-primary-fill);outline-offset:1px}',
+        '.curate-batch-bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;border-radius:8px;background:var(--dsw-alias-bg-layer-3);font-size:12px;color:var(--dsw-alias-label-secondary)}',
+        '.curate-group{border:1px solid var(--dsw-alias-border-l2);border-radius:10px;overflow:hidden}',
+        '.curate-group-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;background:var(--dsw-alias-bg-layer-3)}',
+        '.curate-group-toggle{flex:1;min-width:0;display:flex;align-items:center;gap:8px;border:none;background:transparent;color:var(--dsw-alias-label-primary);padding:0;text-align:left;cursor:pointer;font-size:13px;font-weight:600}',
+        '.curate-group-toggle:focus-visible{outline:2px solid var(--dsw-alias-button-primary-fill);outline-offset:2px;border-radius:4px}',
+        '.curate-group-meta{font-size:11px;font-weight:400;color:var(--dsw-alias-label-tertiary);white-space:nowrap}',
+        '.curate-group-body{padding:0 10px}',
+        '.curate-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 0;border-top:1px solid var(--dsw-alias-border-l2)}',
+        '.curate-group-body > .curate-row:first-child{border-top:none}',
+        '.curate-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}',
+        '.curate-name{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+        '.curate-desc{color:var(--dsw-alias-label-tertiary);font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
         '.curate-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px;flex-shrink:0}',
         '.curate-button{border:1px solid var(--dsw-alias-border-l2);background:transparent;color:var(--dsw-alias-label-primary);border-radius:8px;padding:4px 10px;font-size:12px;cursor:pointer}',
         '.curate-button:not([disabled]):hover{background:var(--dsw-alias-interactive-bg-hover)}',
@@ -499,31 +591,26 @@ window.__ModuleLoader__.load({
 
     const PAGE_STYLE = styles()
 
-    function ToolRow({ name, row, explicit, effective, onAvailability, onDisclosure, onReset, t }) {
-      const availability = effective.availability
-      const disclosure = effective.disclosure
+    function ToolRow({ name, displayName, row, explicit, effective, onTier, onReset, t }) {
+      const tier = toTier(effective.availability, effective.disclosure)
+      const displayBytes = row?.fullBytes ?? row?.bytes
       return h('div', { className: 'curate-row' },
         h('div', { className: 'curate-main' },
-          h('span', { className: 'curate-name' }, name),
-          row?.description ? h('span', { className: 'curate-desc' }, row.description) : null,
+          h('span', { className: 'curate-name', title: name }, displayName ?? name),
+          row?.description ? h('span', { className: 'curate-desc', title: row.description }, row.description) : null,
           row === undefined ? h('span', { className: 'curate-desc' }, t('unobserved')) : null),
         h('div', { className: 'curate-actions' },
-          row !== undefined ? h('span', { className: 'curate-chip' }, formatBytes(row.bytes)) : null,
-          explicit ? h('span', { className: 'curate-chip' }, t('custom')) : null,
+          row !== undefined ? h('span', { className: 'curate-chip' }, formatBytes(displayBytes)) : null,
           explicit && row?.locked !== true ? h('button', {
             type: 'button', className: 'curate-button', 'aria-label': t('resetTool') + ' ' + name,
             onClick: () => onReset(name),
           }, t('resetTool')) : null,
           row?.locked === true ? h('span', { className: 'curate-chip' }, t('fixed')) : null,
           h('select', {
-            className: 'curate-select', value: availability, disabled: row?.locked === true, 'aria-label': t('availability') + ' ' + name,
-            onChange: event => onAvailability(name, event.target.value),
-          }, available.map(value => h('option', { key: value, value }, t(AVAILABILITY_LABEL[value])))),
-          h('select', {
-            className: 'curate-select', value: disclosure, disabled: row?.locked === true || availability !== 'eager',
-            'aria-label': t('disclosure') + ' ' + name,
-            onChange: event => onDisclosure(name, event.target.value),
-          }, disclosed.map(value => h('option', { key: value, value }, t(value))))))
+            className: 'curate-select', value: tier, disabled: row?.locked === true,
+            'aria-label': t('toolTierLabel') + ' ' + name,
+            onChange: event => onTier(name, event.target.value),
+          }, TIERS.map(value => h('option', { key: value, value }, t(TIER_LABEL[value]))))))
     }
 
     function AppendEditor({ entry, index, onChange, onRemove, t }) {
@@ -552,6 +639,9 @@ window.__ModuleLoader__.load({
       const [editing, setEditing] = React.useState(null)
       const [appendTouched, setAppendTouched] = React.useState(false)
       const [activeTab, setActiveTab] = React.useState('capabilities')
+      const [sortMode, setSortMode] = React.useState('bytes')
+      const [statusFilter, setStatusFilter] = React.useState('all')
+      const [expandedGroups, setExpandedGroups] = React.useState({})
       const tRef = React.useRef(t)
       tRef.current = t
       const loadSeqRef = React.useRef(0)
@@ -613,19 +703,57 @@ window.__ModuleLoader__.load({
         }
       }
 
-      function setTool(name, key, value) {
+      function setDefaultTier(tier) {
+        const parsed = fromTier(tier)
         patch(next => {
-          const item = next.capabilities.items[name] ?? {
-            availability: next.capabilities.defaultAvailability,
-            disclosure: next.capabilities.defaultDisclosure,
+          next.capabilities.defaultAvailability = parsed.availability
+          next.capabilities.defaultDisclosure = parsed.disclosure
+          for (const [toolName, item] of Object.entries(next.capabilities.items)) {
+            if (toTier(item.availability, item.disclosure) === tier) delete next.capabilities.items[toolName]
           }
-          item[key] = value
-          if (item.availability !== 'eager') item.disclosure = next.capabilities.defaultDisclosure
-          if (item.availability === next.capabilities.defaultAvailability
-            && (item.availability !== 'eager' || item.disclosure === next.capabilities.defaultDisclosure)) {
-            delete next.capabilities.items[name]
-          } else {
-            next.capabilities.items[name] = item
+        })
+      }
+
+      function setToolTier(name, tier) {
+        const parsed = fromTier(tier)
+        patch(next => {
+          const defTier = toTier(next.capabilities.defaultAvailability, next.capabilities.defaultDisclosure)
+          if (tier === defTier) delete next.capabilities.items[name]
+          else next.capabilities.items[name] = parsed
+        })
+      }
+
+      function setToolsTier(names, tier) {
+        patch(next => {
+          const defTier = toTier(next.capabilities.defaultAvailability, next.capabilities.defaultDisclosure)
+          for (const toolName of names) {
+            if (tier === 'default' || tier === defTier) delete next.capabilities.items[toolName]
+            else next.capabilities.items[toolName] = fromTier(tier)
+          }
+        })
+      }
+
+      function applyPreset(presetId) {
+        if (!presetId) return
+        patch(next => {
+          if (presetId === 'all-visible') {
+            next.capabilities.defaultAvailability = 'eager'
+            next.capabilities.defaultDisclosure = 'full'
+            next.capabilities.items = {}
+          } else if (presetId === 'all-on-demand') {
+            next.capabilities.defaultAvailability = 'on-demand'
+            next.capabilities.defaultDisclosure = 'full'
+            next.capabilities.items = {}
+          } else if (presetId === 'core-only') {
+            next.capabilities.defaultAvailability = 'on-demand'
+            next.capabilities.defaultDisclosure = 'full'
+            const items = {}
+            for (const tool of snapshot?.tools ?? []) {
+              if (!tool.locked && CORE_BUILTIN_TOOLS.has(tool.name)) {
+                items[tool.name] = { availability: 'eager', disclosure: 'full' }
+              }
+            }
+            next.capabilities.items = items
           }
         })
       }
@@ -768,12 +896,77 @@ window.__ModuleLoader__.load({
         snapshot.tools.map(tool => tool.name),
         Object.keys(draft.capabilities.items),
       )
+      const toolByName = new Map((snapshot?.tools ?? []).map(tool => [tool.name, tool]))
+      const defaultTier = draft === null ? 'eager:full' : toTier(draft.capabilities.defaultAvailability, draft.capabilities.defaultDisclosure)
       const needle = filter.trim().toLowerCase()
+      let eagerFilterCount = 0
+      let disabledFilterCount = 0
+      for (const name of tools) {
+        const row = toolByName.get(name)
+        const eff = effectiveTool(name, row)
+        if (eff.availability === 'eager') eagerFilterCount += 1
+        if (eff.availability === 'disabled') disabledFilterCount += 1
+      }
       const visibleTools = tools.filter(name => {
+        const row = toolByName.get(name)
+        const eff = effectiveTool(name, row)
+        if (statusFilter === 'custom' && !Object.hasOwn(draft.capabilities.items, name)) return false
+        if (statusFilter === 'eager' && eff.availability !== 'eager') return false
+        if (statusFilter === 'disabled' && eff.availability !== 'disabled') return false
         if (needle.length === 0) return true
-        const row = snapshot?.tools.find(tool => tool.name === name)
         return name.toLowerCase().includes(needle) || (row?.description ?? '').toLowerCase().includes(needle)
       })
+      const groupMap = new Map()
+      for (const name of visibleTools) {
+        const row = toolByName.get(name)
+        const group = classifyGroup(name, row)
+        let bucket = groupMap.get(group.id)
+        if (bucket === undefined) {
+          bucket = { group, items: [], rawBytes: 0, visibleBytes: 0, customCount: 0, editableNames: [], tiers: new Set() }
+          groupMap.set(group.id, bucket)
+        }
+        const eff = effectiveTool(name, row)
+        const tier = toTier(eff.availability, eff.disclosure)
+        const fullB = row?.fullBytes ?? row?.bytes ?? 0
+        const visB = eff.availability !== 'eager' ? 0 : (eff.disclosure === 'summary' ? (row?.summaryBytes ?? fullB) : fullB)
+        bucket.items.push({ name, row, group, eff, tier, fullBytes: fullB })
+        bucket.rawBytes += fullB
+        bucket.visibleBytes += visB
+        if (Object.hasOwn(draft.capabilities.items, name)) bucket.customCount += 1
+        if (row?.locked !== true) {
+          bucket.editableNames.push(name)
+          bucket.tiers.add(tier)
+        }
+      }
+      const toolGroups = [...groupMap.values()].sort((left, right) => {
+        if (left.group.kind === 'curate' && right.group.kind !== 'curate') return 1
+        if (right.group.kind === 'curate' && left.group.kind !== 'curate') return -1
+        if (right.rawBytes !== left.rawBytes) return right.rawBytes - left.rawBytes
+        if (left.group.kind === 'builtin' && right.group.kind !== 'builtin') return -1
+        if (right.group.kind === 'builtin' && left.group.kind !== 'builtin') return 1
+        return left.group.id < right.group.id ? -1 : left.group.id > right.group.id ? 1 : 0
+      })
+      for (const bucket of toolGroups) {
+        bucket.items.sort((a, b) => {
+          if (sortMode === 'bytes' && b.fullBytes !== a.fullBytes) return b.fullBytes - a.fullBytes
+          return a.name < b.name ? -1 : a.name > b.name ? 1 : 0
+        })
+      }
+      const filteredEditableNames = visibleTools.filter(name => toolByName.get(name)?.locked !== true)
+      const hasDisabledCapability = draft !== null && (
+        draft.capabilities.defaultAvailability === 'disabled'
+        || Object.values(draft.capabilities.items).some(item => item.availability === 'disabled')
+      )
+      function isGroupExpanded(group) {
+        if (Object.hasOwn(expandedGroups, group.id)) return expandedGroups[group.id]
+        if (needle.length > 0 || statusFilter !== 'all') return true
+        if (group.kind === 'curate') return false
+        return tools.length <= 20
+      }
+      function toggleGroup(group) {
+        const nextOpen = !isGroupExpanded(group)
+        setExpandedGroups(current => ({ ...current, [group.id]: nextOpen }))
+      }
       const rows = new Map((snapshot?.sections ?? []).map(section => [section.name, section]))
       const existingSectionSet = new Set((snapshot?.sections ?? []).filter(section => section.appended !== true).map(section => section.name))
       const sectionNames = (snapshot === null || draft === null ? [] : union(
@@ -850,34 +1043,93 @@ window.__ModuleLoader__.load({
         status === 'ready' && draft !== null && activeTab === 'capabilities' ? h('section', {
           className: 'curate-card', role: 'tabpanel', id: 'curate-panel-capabilities', 'aria-labelledby': 'curate-tab-capabilities',
         },
-          h('div', { className: 'curate-head' }, h('h3', null, t('capabilities')), h('p', { className: 'curate-note' }, t('capabilitiesNote'))),
-          h('div', { className: 'curate-actions', style: { justifyContent: 'flex-start', flexWrap: 'wrap' } },
-            h('label', { className: 'curate-field' }, t('defaults') + ' · ' + t('availability'),
-              h('select', {
-                className: 'curate-select', value: draft.capabilities.defaultAvailability,
-                onChange: event => patch(next => { next.capabilities.defaultAvailability = event.target.value }),
-              }, available.map(value => h('option', { key: value, value }, t(AVAILABILITY_LABEL[value]))))),
-            h('label', { className: 'curate-field' }, t('defaults') + ' · ' + t('disclosure'),
-              h('select', {
-                className: 'curate-select', value: draft.capabilities.defaultDisclosure,
-                onChange: event => patch(next => { next.capabilities.defaultDisclosure = event.target.value }),
-              }, disclosed.map(value => h('option', { key: value, value }, t(value))))),
-            h('label', { className: 'curate-field', style: { flex: '1 1 180px' } }, t('filter'),
-              h('input', { className: 'curate-input', value: filter, onChange: event => setFilter(event.target.value) }))),
+          h('div', { className: 'curate-toolbar' },
+            h('div', { className: 'curate-toolbar-row' },
+              h('label', { className: 'curate-field', style: { flex: '1 1 140px' } }, t('defaultTier'),
+                h('select', {
+                  className: 'curate-select', value: defaultTier, 'aria-label': t('defaultTier'),
+                  onChange: event => setDefaultTier(event.target.value),
+                }, TIERS.map(value => h('option', { key: value, value }, t(TIER_LABEL[value]))))),
+              h('label', { className: 'curate-field', style: { flex: '1 1 180px' } }, t('quickPresets'),
+                h('select', {
+                  className: 'curate-select', value: '', 'aria-label': t('quickPresets'),
+                  onChange: event => applyPreset(event.target.value),
+                },
+                  h('option', { value: '' }, t('presetPlaceholder')),
+                  h('option', { value: 'all-visible' }, t('presetAllVisible')),
+                  h('option', { value: 'core-only' }, t('presetCoreOnly')),
+                  h('option', { value: 'all-on-demand' }, t('presetAllOnDemand'))))),
+            h('div', { className: 'curate-toolbar-row' },
+              h('label', { className: 'curate-field', style: { flex: '1 1 200px' } }, t('filter'),
+                h('input', { className: 'curate-input', value: filter, 'aria-label': t('filter'), onChange: event => setFilter(event.target.value) })),
+              h('label', { className: 'curate-field' }, t('sortBy'),
+                h('select', {
+                  className: 'curate-select', value: sortMode, 'aria-label': t('sortBy'),
+                  onChange: event => setSortMode(event.target.value),
+                },
+                  h('option', { value: 'bytes' }, t('sortBytes')),
+                  h('option', { value: 'name' }, t('sortName'))))),
+            h('div', { className: 'curate-pills' },
+              [
+                ['all', t('filterAll') + ' (' + tools.length + ')'],
+                ['custom', t('filterCustom') + ' (' + customToolCount + ')'],
+                ['eager', t('filterEager') + ' (' + eagerFilterCount + ')'],
+                ['disabled', t('filterDisabled') + ' (' + disabledFilterCount + ')'],
+              ].map(([id, label]) => h('button', {
+                key: id, type: 'button', className: 'curate-pill',
+                'aria-pressed': statusFilter === id ? 'true' : 'false',
+                onClick: () => setStatusFilter(id),
+              }, label)))),
+          hasDisabledCapability ? h('div', { className: 'curate-banner' }, t('disclosureNote')) : null,
+          (needle.length > 0 || statusFilter !== 'all') && filteredEditableNames.length > 0
+            ? h('div', { className: 'curate-batch-bar' },
+                h('span', null, t('filteredBatchPrefix') + ' ' + filteredEditableNames.length),
+                h('select', {
+                  className: 'curate-select', value: '', 'aria-label': t('filteredBatchAction'),
+                  onChange: event => { if (event.target.value) setToolsTier(filteredEditableNames, event.target.value) },
+                },
+                  h('option', { value: '' }, t('filteredBatchAction')),
+                  h('option', { value: 'default' }, t('tierFollowDefault')),
+                  TIERS.map(value => h('option', { key: value, value }, t(TIER_LABEL[value])))))
+            : null,
           visibleTools.length === 0 ? h('div', { className: 'curate-empty' }, tools.length === 0 ? t('noTools') : t('noMatchingTools')) : null,
-          visibleTools.map(name => {
-            const row = snapshot.tools.find(tool => tool.name === name)
-            return h(ToolRow, {
-              key: name,
-              name,
-              row,
-              explicit: Object.hasOwn(draft.capabilities.items, name),
-              effective: effectiveTool(name, row),
-              onAvailability: (toolName, value) => setTool(toolName, 'availability', value),
-              onDisclosure: (toolName, value) => setTool(toolName, 'disclosure', value),
-              onReset: resetTool,
-              t,
-            })
+          toolGroups.map(bucket => {
+            const expanded = isGroupExpanded(bucket.group)
+            const label = groupDisplayName(bucket.group, t)
+            const uniformTier = bucket.tiers.size === 1 ? [...bucket.tiers][0] : 'mixed'
+            return h('div', { key: bucket.group.id, className: 'curate-group' },
+              h('div', { className: 'curate-group-head' },
+                h('button', {
+                  type: 'button', className: 'curate-group-toggle',
+                  'aria-expanded': expanded ? 'true' : 'false',
+                  onClick: () => toggleGroup(bucket.group),
+                },
+                  h('span', { 'aria-hidden': true }, expanded ? '▾' : '▸'),
+                  h('span', null, label),
+                  h('span', { className: 'curate-group-meta' },
+                    bucket.items.length + ' · ' + formatBytes(bucket.visibleBytes)
+                    + (bucket.visibleBytes !== bucket.rawBytes ? ' / ' + formatBytes(bucket.rawBytes) : '')
+                    + (bucket.customCount > 0 ? ' · ' + bucket.customCount + ' ' + t('custom') : ''))),
+                bucket.group.kind !== 'curate' && bucket.editableNames.length > 0 ? h('select', {
+                  className: 'curate-select', value: uniformTier,
+                  'aria-label': t('groupBatchLabel') + ' ' + label,
+                  onChange: event => { if (event.target.value !== 'mixed') setToolsTier(bucket.editableNames, event.target.value) },
+                },
+                  uniformTier === 'mixed' ? h('option', { value: 'mixed' }, t('tierMixed')) : null,
+                  h('option', { value: 'default' }, t('tierFollowDefault')),
+                  TIERS.map(value => h('option', { key: value, value }, t(TIER_LABEL[value])))) : null),
+              expanded ? h('div', { className: 'curate-group-body' },
+                bucket.items.map(item => h(ToolRow, {
+                  key: item.name,
+                  name: item.name,
+                  displayName: item.group.kind === 'mcp' ? item.group.shortName : item.name,
+                  row: item.row,
+                  explicit: Object.hasOwn(draft.capabilities.items, item.name),
+                  effective: item.eff,
+                  onTier: setToolTier,
+                  onReset: resetTool,
+                  t,
+                }))) : null)
           })) : null,
         status === 'ready' && draft !== null && activeTab === 'prompt' ? h('section', {
           className: 'curate-card', role: 'tabpanel', id: 'curate-panel-prompt', 'aria-labelledby': 'curate-tab-prompt',
@@ -945,8 +1197,7 @@ window.__ModuleLoader__.load({
           h('p', { className: 'curate-note' }, t('completeNote')),
           draft.prompt.hidden.includes('tools:sdk')
             ? h('p', { className: 'curate-banner curate-banner-error' }, t('sdkWarning'))
-            : null,
-          h('p', { className: 'curate-note' }, t('disclosureNote'))) : null,
+            : null) : null,
         saving || dirty || editorDirty ? h('div', { className: 'curate-savebar' },
           h('span', { role: 'status' }, saving ? t('saving') : (error ?? t('unsaved'))),
           h('div', { className: 'curate-actions' },
