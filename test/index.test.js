@@ -3,6 +3,8 @@ import test from 'node:test'
 import { createHost, createEditor } from './host-harness.js'
 import { HOST_SDK_TEXT } from './fixture-host-sdk.js'
 import { normalizeStoredConfig, hashConfig } from '../lib/snapshot.js'
+import { normalizePolicy, sdkExposureSets } from '../lib/policy.js'
+import { NAME_ONLY_HEADER, parseSdk, renderSdk } from '../lib/sdk.js'
 
 function sdkSection(text = HOST_SDK_TEXT) {
   return { name: 'tools:sdk', order: 5000, text }
@@ -118,6 +120,161 @@ test('a complete section captured before the waterfall wins even if a later sect
   const preview = await host.rpc.invoke('section', { name: complete.name })
   assert.equal(preview.ok, true)
   assert.equal(preview.value.text, complete.text)
+})
+
+test('name-only assembly strips declarations and preamble examples while describe stays full', async () => {
+  const config = {
+    capabilities: {
+      items: {
+        bash: { availability: 'eager', disclosure: 'name' },
+        mcp__sample__long_tool: { availability: 'eager', disclosure: 'summary' },
+      },
+    },
+  }
+  const host = createHost(config)
+  const a = agentFor('name-only')
+  const result = await host.assemble([sdkSection()], { agent: a, session: a.session })
+  const rendered = result.sections.find(section => section.name === 'tools:sdk').text
+  const parsed = parseSdk(HOST_SDK_TEXT)
+  const sets = sdkExposureSets(parsed.entries, normalizePolicy(config.capabilities))
+  assert.deepEqual(sets, { hidden: [], summarized: ['mcp__sample__long_tool'], nameOnly: ['bash'] })
+  assert.equal(rendered, renderSdk(parsed, sets.hidden, sets.summarized, sets.nameOnly))
+  assert.match(rendered, /Name-only bindings\. Call curate_describe for a declaration before using one:\n- bash\n$/)
+  assert.doesNotMatch(rendered, /When no separate `bash` schema is supplied/)
+  assert.doesNotMatch(rendered, /tools\.bash/)
+  assert.doesNotMatch(rendered, /^  bash:/m)
+  assert.match(rendered, /^  mcp__sample__long_tool: \{$/m)
+  assert.match(rendered, /\/\*\* An MCP fixture/)
+  assert.equal(parseSdk(rendered).complete, true)
+
+  const searchDef = host.tools.get('curate_search')
+  assert.match(searchDef.description, /tier/i)
+  assert.ok(searchDef.output.schema.properties.tools.items.required.includes('tier'))
+  assert.equal(searchDef.output.schema.properties.tools.items.properties.tier.type, 'string')
+  const search = await searchDef.execute({ query: 'bash' }, { agent: a })
+  assert.equal(search.tools.length, 1)
+  assert.equal(search.tools[0].availability, 'eager')
+  assert.equal(search.tools[0].tier, 'eager:name')
+  assert.match(searchDef.output.render({}, search)[0].text, /^- bash \[eager\/name\]/)
+  const summarySearch = await searchDef.execute({ query: 'mcp__sample' }, { agent: a })
+  assert.equal(summarySearch.tools[0].tier, 'eager:summary')
+  assert.match(searchDef.output.render({}, summarySearch)[0].text, /^- mcp__sample__long_tool \[eager\/summary\]/)
+  const fullSearch = await searchDef.execute({ query: 'web_search' }, { agent: a })
+  assert.equal(fullSearch.tools[0].tier, 'eager:full')
+  assert.match(searchDef.output.render({}, fullSearch)[0].text, /^- web_search \[eager\]/)
+
+  const described = await host.tools.get('curate_describe').execute({ names: ['bash'] }, { agent: a })
+  assert.match(described.text, /### bash/)
+  assert.match(described.text, /command: string;/)
+  assert.match(described.text, /description: string;/)
+  assert.match(described.text, /stdout: string;/)
+  assert.match(described.text, /tools\["bash"\]/)
+
+  const prompt = await host.tools.get('curate_prompt').execute({}, { agent: a })
+  assert.match(prompt.text, /SDK declarations \(3\): mcp__sample__long_tool, read_image, web_search/)
+  assert.match(prompt.text, /Name-only in SDK \(1\): bash/)
+  assert.match(prompt.text, /Not eager in SDK \(0\): \(none\)/)
+
+  const snapshot = (await host.rpc.invoke('snapshot')).value
+  const bash = snapshot.tools.find(tool => tool.name === 'bash')
+  assert.equal(bash.tier, 'eager:name')
+  assert.equal(bash.nameBytes, Buffer.byteLength('- bash\n', 'utf8'))
+  assert.equal(snapshot.stats.nameOnlyToolCount, 1)
+  assert.equal(snapshot.stats.summarizedToolCount, 1)
+  assert.equal(snapshot.stats.nameOnlyOverheadBytes, 79)
+  assert.equal(snapshot.stats.steadySdkBytes, Buffer.byteLength(rendered, 'utf8'))
+  const snapshotTool = await host.tools.get('curate_snapshot').execute({}, { agent: a })
+  assert.match(snapshotTool.text, /bash  eager\/name/)
+  assert.match(snapshotTool.text, /mcp__sample__long_tool  eager\/summary/)
+  assert.match(snapshotTool.text, /1 summarized, 1 name-only/)
+})
+
+test('bridge declarations stay typed and fixed under on-demand and disabled defaults', async () => {
+  const bridgeNames = ['curate_search', 'curate_describe', 'curate_prompt', 'curate_snapshot']
+  const names = [...bridgeNames, 'read']
+  const bridgeSdk = [
+    '## Writing code for run_code',
+    '',
+    'Instructions for the program.',
+    '',
+    'Program-only SDK bindings:',
+    '',
+    '```ts',
+    'type JsonValue = null | boolean | number | string',
+    '',
+    'interface ToolArgsMap {',
+    ...names.flatMap(name => ['  /** ' + name + ' declaration. */', '  ' + name + ': { value: string; };']),
+    '}',
+    '',
+    'interface ToolOutputMap {',
+    ...names.map(name => '  ' + name + ': string;'),
+    '}',
+    '',
+    'type ToolName = keyof ToolOutputMap',
+    '',
+    'declare const tools: {',
+    '  [K in ToolName]: (args: ToolArgsMap[K]) => Promise<ToolOutputMap[K]>;',
+    '}',
+    '```',
+  ].join('\n')
+  for (const defaultAvailability of ['on-demand', 'disabled']) {
+    const host = createHost({ capabilities: { defaultAvailability, defaultDisclosure: 'name' } })
+    const a = agentFor('bridge-' + defaultAvailability)
+    const result = await host.assemble([sdkSection(bridgeSdk)], { agent: a, session: a.session })
+    const rendered = result.sections.find(section => section.name === 'tools:sdk').text
+    const parsed = parseSdk(rendered)
+    assert.equal(parsed.complete, true)
+    assert.deepEqual(parsed.entries.map(entry => entry.name), bridgeNames)
+    assert.equal(rendered.includes(NAME_ONLY_HEADER), false)
+    assert.doesNotMatch(rendered, /^  read:/m)
+    for (const name of bridgeNames) {
+      assert.match(rendered, new RegExp('^  ' + name + ': \\{ value: string; \\};$', 'm'))
+      assert.match(rendered, new RegExp('^  ' + name + ': string;$', 'm'))
+    }
+
+    const guard = host.guards[0]
+    const parent = { token: Symbol('program') }
+    if (defaultAvailability === 'disabled') assert.match(guard({ name: 'read', parent }).reason, /disabled/)
+    else assert.equal(guard({ name: 'read', parent }), undefined)
+    for (const name of bridgeNames) assert.equal(guard({ name, parent }), undefined)
+
+    const searchDef = host.tools.get('curate_search')
+    for (const name of bridgeNames) {
+      const found = await searchDef.execute({ query: name }, { agent: a })
+      const row = found.tools.find(candidate => candidate.name === name)
+      assert.ok(row, name + ' must stay discoverable')
+      assert.equal(row.availability, 'eager')
+      assert.equal(row.tier, 'eager:full')
+      assert.match(searchDef.output.render({}, { tools: [row] })[0].text, new RegExp('^- ' + name + ' \\[eager\\]'))
+    }
+    const readSearch = await searchDef.execute({ query: 'read' }, { agent: a })
+    if (defaultAvailability === 'disabled') assert.equal(readSearch.tools.length, 0)
+    else assert.equal(readSearch.tools[0].tier, 'on-demand')
+
+    const prompt = await host.tools.get('curate_prompt').execute({}, { agent: a })
+    assert.match(prompt.text, /SDK declarations \(4\): curate_search, curate_describe, curate_prompt, curate_snapshot/)
+    assert.match(prompt.text, /Name-only in SDK \(0\): \(none\)/)
+    assert.match(prompt.text, /Not eager in SDK \(1\): read/)
+
+    const snapshot = (await host.rpc.invoke('snapshot')).value
+    for (const name of bridgeNames) {
+      const bridge = snapshot.tools.find(tool => tool.name === name)
+      assert.equal(bridge.locked, true)
+      assert.equal(bridge.tier, 'eager:full')
+      assert.equal(bridge.availability, 'eager')
+      assert.equal(bridge.disclosure, 'full')
+    }
+    assert.equal(snapshot.tools.find(tool => tool.name === 'read').tier, defaultAvailability === 'disabled' ? 'disabled' : 'on-demand')
+    assert.equal(snapshot.stats.hiddenToolCount, 1)
+    assert.equal(snapshot.stats.summarizedToolCount, 0)
+    assert.equal(snapshot.stats.nameOnlyToolCount, 0)
+    assert.equal(snapshot.stats.nameOnlyOverheadBytes, 79)
+
+    const described = await host.tools.get('curate_describe').execute({ names: ['curate_search'] }, { agent: a })
+    assert.match(described.text, /### curate_search/)
+    assert.match(described.text, /curate_search: \{ value: string; \};/)
+    assert.match(described.text, /tools\["curate_search"\]/)
+  }
 })
 
 test('disabled is enforced for PTC program calls while on-demand, bridge, and direct calls stay untouched', async () => {

@@ -7,9 +7,8 @@
  */
 
 import { applyPromptPolicy, normalizePromptPolicy } from './lib/prompt.js'
-import { availabilityOf, disclosureOf, normalizePolicy } from './lib/policy.js'
+import { exposureLabel, exposureOf, normalizePolicy, sdkExposureSets } from './lib/policy.js'
 import { buildCatalog, describeEntry, searchCatalog } from './lib/catalog.js'
-import { isBridgeTool } from './lib/bridge.js'
 import { buildSnapshot, describeSnapshot, hashConfig, isStaleSave, normalizeStoredConfig } from './lib/snapshot.js'
 import { createObservationStore } from './lib/observations.js'
 import { RPC_PACKAGE, RPC_REMOTE, RPC_SERVICE, rpcBinding } from './lib/rpc.js'
@@ -78,18 +77,6 @@ function publicSectionsOf(sections) {
   }))
 }
 
-function hiddenToolNames(entries, policy) {
-  return entries
-    .filter(entry => !isBridgeTool(entry.name) && availabilityOf(policy, entry.name) !== 'eager')
-    .map(entry => entry.name)
-}
-
-function summarizedToolNames(entries, policy) {
-  return entries
-    .filter(entry => !isBridgeTool(entry.name) && availabilityOf(policy, entry.name) === 'eager' && disclosureOf(policy, entry.name) === 'summary')
-    .map(entry => entry.name)
-}
-
 class StaleConfigError extends Error {}
 
 /**
@@ -147,7 +134,8 @@ export function apply(ctx, config) {
         const promptOverridesSdk = Object.hasOwn(promptPolicy.overrides, 'tools:sdk')
         if (sdkIndex !== -1 && !promptHidesSdk && !promptOverridesSdk) {
           try {
-            const rendered = renderSdk(parsed, hiddenToolNames(entries, policy), summarizedToolNames(entries, policy))
+            const sets = sdkExposureSets(entries, policy)
+            const rendered = renderSdk(parsed, sets.hidden, sets.summarized, sets.nameOnly)
             sections = sections.map((section, index) => index === sdkIndex ? { ...section, text: rendered } : section)
           } catch (error) {
             parseStatus = 'render-failed'
@@ -198,7 +186,7 @@ export function apply(ctx, config) {
 
   const searchTool = toolDefinition({
     name: 'curate_search',
-    description: 'Search non-disabled capabilities known to this agent. Returns names, availability, and short descriptions; call curate_describe for signatures before using one.',
+    description: 'Search non-disabled capabilities known to this agent. Returns names, availability, exposure tier, and short descriptions; call curate_describe for signatures before using one.',
     parameters: {
       type: 'object',
       additionalProperties: false,
@@ -218,11 +206,12 @@ export function apply(ctx, config) {
             items: {
               type: 'object',
               additionalProperties: false,
-              required: ['name', 'availability'],
+              required: ['name', 'availability', 'tier'],
               properties: {
                 name: { type: 'string' },
                 description: { type: 'string' },
                 availability: { type: 'string' },
+                tier: { type: 'string' },
               },
             },
           },
@@ -232,7 +221,7 @@ export function apply(ctx, config) {
       render: (_args, value) => textResult(
         value.tools.length === 0
           ? value.note ?? 'No discoverable capabilities matched.'
-          : value.tools.map(tool => '- ' + tool.name + ' [' + tool.availability + ']' + (tool.description.length > 0 ? ': ' + tool.description : '')).join('\n')
+          : value.tools.map(tool => '- ' + tool.name + ' [' + exposureLabel(tool.tier) + ']' + (tool.description.length > 0 ? ': ' + tool.description : '')).join('\n')
             + (value.note === undefined ? '' : '\n\n' + value.note),
       ),
     },
@@ -248,6 +237,7 @@ export function apply(ctx, config) {
           name: row.name,
           description: clip(row.description.replaceAll('\n', ' '), 200),
           availability: row.availability,
+          tier: row.tier,
         })),
       }
       if (rows.length === 0) result.note = note ?? 'No matching capability. Broaden the query or check that the name is not disabled.'
@@ -314,15 +304,21 @@ export function apply(ctx, config) {
       const observation = observationFor(exec)
       if (observation === undefined) return { text: 'No PTC assembly has been observed for this agent yet.' }
       const rows = (observation.effectiveSections ?? []).map(section => section.order + '  ' + section.name + '  (' + textBytes(section.text) + ' B)' + (section.retire === true ? '  [retired]' : '') + (section.complete === true ? '  [complete]' : ''))
-      const hiddenSet = new Set(hiddenToolNames(observation.entries, policy))
+      const sets = sdkExposureSets(observation.entries, policy)
+      const hiddenSet = new Set(sets.hidden)
+      const nameOnlySet = new Set(sets.nameOnly)
+      const declaredNames = observation.entries
+        .filter(entry => !hiddenSet.has(entry.name) && !nameOnlySet.has(entry.name))
+        .map(entry => entry.name)
       const sdkLines = observation.completeSection !== null
         ? ['SDK: superseded by complete section ' + observation.completeSection]
         : observation.parseStatus === 'unknown-format' || observation.parseStatus === 'incomplete' || observation.parseStatus === 'render-failed'
           ? ['SDK: not understood (' + observation.parseStatus + '); official text left unchanged']
           : observation.entries.length === 0
             ? ['SDK: (not observed)']
-          : ['SDK declared (' + observation.entries.filter(entry => !hiddenSet.has(entry.name)).length + '): ' + observation.entries.filter(entry => !hiddenSet.has(entry.name)).map(entry => entry.name).join(', '),
-            'Not eager in SDK (' + hiddenSet.size + '): ' + (hiddenSet.size === 0 ? '(none)' : [...hiddenSet].join(', '))]
+          : ['SDK declarations (' + declaredNames.length + '): ' + (declaredNames.length === 0 ? '(none)' : declaredNames.join(', ')),
+            'Name-only in SDK (' + sets.nameOnly.length + '): ' + (sets.nameOnly.length === 0 ? '(none)' : sets.nameOnly.join(', ')),
+            'Not eager in SDK (' + sets.hidden.length + '): ' + (sets.hidden.length === 0 ? '(none)' : sets.hidden.join(', '))]
       return {
         text: 'Sections:\n' + rows.join('\n')
           + (observation.completeSection === null ? '' : '\nComplete section ' + observation.completeSection + ' replaces the assembled prompt after this waterfall.')
@@ -414,8 +410,9 @@ export function apply(ctx, config) {
       yield ctx.tools.guard(execution => {
         const target = execution?.name
         if (execution?.parent === undefined) return undefined
-        if (typeof target !== 'string' || isBridgeTool(target)) return undefined
-        if (availabilityOf(policy, target) !== 'disabled') return undefined
+        if (typeof target !== 'string') return undefined
+        const exposure = exposureOf(policy, target)
+        if (exposure.locked || exposure.tier !== 'disabled') return undefined
         const reason = 'Capability "' + target + '" is disabled by the active Curate policy.'
         return { reason, info: { name: 'CurateToolDisabledError', code: 'CURATE_TOOL_DISABLED' } }
       })
