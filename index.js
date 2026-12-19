@@ -1,23 +1,17 @@
 /**
  * dsh-curate: curate what the official PTC environment shows.
  *
- * Two surfaces:
- * 1. Prompt sections: hide, rewrite, or append sections inside the
- *    `system-prompt/assemble` waterfall. Section registration alone cannot
- *    override a preset-scoped section.
- * 2. Capability disclosure: the official PTC registry renders every program
- *    binding into `tools:sdk` and exposes no binding reader. Curation edits
- *    that rendered section and serves search/describe from the same parse.
- *
- * Hiding a binding is disclosure, not authorization: the retained runtime still
- * binds it, so a program that already knows the name can call it.
+ * Policy is global and durable. An observation belongs to the Agent/session
+ * that assembled it; the settings page keeps only an explicitly labelled
+ * latest-PTC observation that no agent tool reads.
  */
 
 import { applyPromptPolicy, normalizePromptPolicy } from './lib/prompt.js'
 import { availabilityOf, disclosureOf, normalizePolicy } from './lib/policy.js'
 import { buildCatalog, describeEntry, searchCatalog } from './lib/catalog.js'
 import { isBridgeTool } from './lib/bridge.js'
-import { buildSnapshot, describeSnapshot, hashConfig, isStaleSave } from './lib/snapshot.js'
+import { buildSnapshot, describeSnapshot, hashConfig, isStaleSave, normalizeStoredConfig } from './lib/snapshot.js'
+import { createObservationStore } from './lib/observations.js'
 import { RPC_PACKAGE, RPC_REMOTE, RPC_SERVICE, rpcBinding } from './lib/rpc.js'
 import { parseSdk, renderSdk } from './lib/sdk.js'
 
@@ -26,19 +20,22 @@ export const name = 'dsh-curate'
 /** Services this plugin reads. */
 export const inject = ['tools', 'systemPrompt']
 
-// The last completed assembly outlives a plugin reload, so saving configuration
-// does not blank the settings page until the next model request. A process-wide
-// symbol survives module re-evaluation; a Host restart clears it.
-const LAST_ASSEMBLY = Symbol.for('dsh-curate.last-assembly')
-let lastAssembly = globalThis[LAST_ASSEMBLY]
-  ?? { at: null, sections: [], entries: [], sdkText: '', sdkBytes: 0, visibleSdkBytes: 0 }
+const LAST_OBSERVATION = Symbol.for('dsh-curate.last-observation')
+const EMPTY_OBSERVATION = Object.freeze({
+  at: null,
+  sessionId: null,
+  sections: [],
+  effectiveSections: [],
+  entries: [],
+  sdkText: '',
+  sdkBytes: 0,
+  parseStatus: 'unobserved',
+  completeSection: null,
+  ptc: false,
+})
 
 const isObject = value => value !== null && typeof value === 'object' && !Array.isArray(value)
-
-function sessionKey(context) {
-  const id = context?.session?.id
-  return typeof id === 'string' && id.length > 0 ? id : 'unknown-session'
-}
+const textBytes = text => typeof text === 'string' ? Buffer.byteLength(text, 'utf8') : 0
 
 function clip(value, max) {
   if (typeof value !== 'string') return ''
@@ -61,25 +58,39 @@ function toolDefinition({ name: toolName, description, parameters, output, execu
   }
 }
 
-function hiddenFor(parsed, policy) {
-  const hidden = new Set()
-  for (const entry of parsed.entries) {
-    if (isBridgeTool(entry.name)) continue
-    if (availabilityOf(policy, entry.name) !== 'eager') hidden.add(entry.name)
-  }
-  return hidden
+function rawSectionsOf(sections) {
+  return sections.map(section => ({
+    name: section.name,
+    order: section.order,
+    text: typeof section.text === 'string' ? section.text : '',
+    ...(section.complete === true ? { complete: true } : {}),
+    ...(section.retire === true ? { retire: true } : {}),
+  }))
 }
 
-function summarizedFor(parsed, policy) {
-  const summarized = new Set()
-  for (const entry of parsed.entries) {
-    if (isBridgeTool(entry.name)) continue
-    if (availabilityOf(policy, entry.name) === 'eager' && disclosureOf(policy, entry.name) === 'summary') {
-      summarized.add(entry.name)
-    }
-  }
-  return summarized
+function publicSectionsOf(sections) {
+  return sections.map(section => ({
+    name: section.name,
+    order: section.order,
+    text: typeof section.text === 'string' ? section.text : '',
+    ...(section.complete === true ? { complete: true } : {}),
+    ...(section.retire === true ? { retire: true } : {}),
+  }))
 }
+
+function hiddenToolNames(entries, policy) {
+  return entries
+    .filter(entry => !isBridgeTool(entry.name) && availabilityOf(policy, entry.name) !== 'eager')
+    .map(entry => entry.name)
+}
+
+function summarizedToolNames(entries, policy) {
+  return entries
+    .filter(entry => !isBridgeTool(entry.name) && availabilityOf(policy, entry.name) === 'eager' && disclosureOf(policy, entry.name) === 'summary')
+    .map(entry => entry.name)
+}
+
+class StaleConfigError extends Error {}
 
 /**
  * @param {import('@deepseek-ai/cordis').Context} ctx - plugin context.
@@ -88,73 +99,106 @@ function summarizedFor(parsed, policy) {
 export function apply(ctx, config) {
   const promptPolicy = normalizePromptPolicy(config?.prompt)
   const policy = normalizePolicy(config?.capabilities)
-  const state = {
-    catalogs: new Map(),
-    sections: new Map(),
-    sdk: new Map(),
-    last: lastAssembly,
-  }
-  // A restart (including a settings save) empties per-instance maps. Seed the
-  // last observed projection so bridge tools and the page keep answering.
-  const seedCatalog = lastAssembly.entries.length === 0 ? undefined : buildCatalog({ entries: lastAssembly.entries }, policy)
-  const seedSections = lastAssembly.sections
+  const guardAvailable = typeof ctx.tools?.guard === 'function'
+  const enforcement = guardAvailable ? 'guarded' : 'disclosure-only'
+  const observations = createObservationStore(globalThis[LAST_OBSERVATION] ?? null)
 
   ctx.on('system-prompt/assemble', async (assembly, context, next) => {
+    const restoredComplete = rawSectionsOf(assembly?.sections ?? []).find(section => section.complete === true && section.retire !== true) ?? null
     const projected = await next()
     try {
-      const rawSections = projected.sections.map(section => ({
-        name: section.name,
-        order: section.order,
-        text: typeof section.text === 'string' ? section.text : '',
-      }))
-      const sections = applyPromptPolicy(projected.sections, promptPolicy)
-      const sdkIndex = sections.findIndex(section => section.name === 'tools:sdk')
-      const sdk = sdkIndex === -1 ? undefined : sections[sdkIndex]
+      const rawSections = rawSectionsOf(projected.sections)
+      if (restoredComplete !== null) {
+        const restored = { ...restoredComplete, complete: true }
+        const existing = rawSections.findIndex(section => section.name === restored.name)
+        if (existing === -1) rawSections.push(restored)
+        else rawSections[existing] = restored
+      }
+      const completeSection = restoredComplete?.name ?? null
+      const rawSdk = rawSections.find(section => section.name === 'tools:sdk')
+      const sdkText = typeof rawSdk?.text === 'string' ? rawSdk.text : ''
+      const sdkBytes = textBytes(sdkText)
+      let parseStatus = rawSdk === undefined ? 'absent' : sdkText.length === 0 ? 'ok' : 'unknown-format'
+      let parsed
       let entries = []
-      let sdkBytes = 0
-      let visibleSdkBytes = 0
-      let sdkText = ''
-      if (sdk !== undefined && typeof sdk.text === 'string' && sdk.text.length > 0) {
-        sdkText = sdk.text
-        sdkBytes = Buffer.byteLength(sdk.text, 'utf8')
-        const parsed = parseSdk(sdk.text)
+      if (sdkText.length > 0) {
+        parsed = parseSdk(sdkText)
         if (parsed !== undefined) {
-          entries = parsed.entries
-          const catalog = buildCatalog(parsed, policy)
-          const hidden = hiddenFor(parsed, policy)
-          const summarized = summarizedFor(parsed, policy)
-          state.catalogs.set(sessionKey(context), catalog)
-          const sdkInfo = {
-            declared: parsed.entries.filter(entry => !hidden.has(entry.name)).map(entry => entry.name),
-            hidden: [...hidden],
-          }
-          state.sdk.set(sessionKey(context), sdkInfo)
-          const renderedSdk = renderSdk(parsed, hidden, summarized)
-          sections[sdkIndex] = { ...sdk, text: renderedSdk }
-          visibleSdkBytes = Buffer.byteLength(renderedSdk, 'utf8')
-        } else {
-          visibleSdkBytes = sdkBytes
+          parseStatus = parsed.complete === true ? 'ok' : 'incomplete'
+          if (parsed.complete === true) entries = parsed.entries
         }
       }
-      const sectionRows = sections.map(section => ({
-        name: section.name,
-        order: section.order,
-        text: typeof section.text === 'string' ? section.text : '',
-      }))
-      state.sections.set(sessionKey(context), sectionRows)
-      lastAssembly = { at: Date.now(), sections: rawSections, entries, sdkText, sdkBytes, visibleSdkBytes }
-      globalThis[LAST_ASSEMBLY] = lastAssembly
-      state.last = lastAssembly
+
+      let sections = projected.sections
+      let promptPolicyError = null
+      if (completeSection === null) {
+        try {
+          sections = applyPromptPolicy(projected.sections, promptPolicy)
+        } catch (error) {
+          promptPolicyError = error instanceof Error ? error.message : String(error)
+          sections = projected.sections
+          ctx.logger?.warn?.('curate: prompt transform failed; leaving upstream prompt sections unchanged', error)
+        }
+      }
+
+      if (completeSection === null && parseStatus === 'ok' && parsed?.complete === true) {
+        const sdkIndex = sections.findIndex(section => section.name === 'tools:sdk')
+        const promptHidesSdk = promptPolicy.hidden.includes('tools:sdk')
+        const promptOverridesSdk = Object.hasOwn(promptPolicy.overrides, 'tools:sdk')
+        if (sdkIndex !== -1 && !promptHidesSdk && !promptOverridesSdk) {
+          try {
+            const rendered = renderSdk(parsed, hiddenToolNames(entries, policy), summarizedToolNames(entries, policy))
+            sections = sections.map((section, index) => index === sdkIndex ? { ...section, text: rendered } : section)
+          } catch (error) {
+            parseStatus = 'render-failed'
+            entries = []
+            ctx.logger?.warn?.('curate: SDK transform failed; leaving the official SDK unchanged', error)
+          }
+        }
+      }
+
+      const effectiveSections = restoredComplete !== null
+        ? publicSectionsOf([restoredComplete])
+        : publicSectionsOf(sections)
+      const observation = {
+        at: Date.now(),
+        sessionId: typeof context?.session?.id === 'string' ? context.session.id : null,
+        sections: rawSections,
+        effectiveSections,
+        entries,
+        sdkText,
+        sdkBytes,
+        parseStatus,
+        completeSection,
+        complete: restoredComplete,
+        promptPolicyError,
+        ptc: rawSdk !== undefined,
+      }
+      observations.set(context ?? {}, observation)
+      if (observation.ptc) globalThis[LAST_OBSERVATION] = observation
       return { ...projected, sections }
     } catch (error) {
-      ctx.logger?.warn?.('curate: assembly transform failed; leaving the official assembly unchanged', error)
+      ctx.logger?.warn?.('curate: assembly observation failed; leaving the official assembly unchanged', error)
       return projected
     }
   })
 
+  function observationFor(exec) {
+    return observations.forExecution(exec)
+  }
+
+  function catalogNote(observation) {
+    if (observation === undefined) return 'No PTC assembly has been observed for this agent yet; retry on the next program call.'
+    if (observation.parseStatus === 'absent') return 'This agent has no tools:sdk section; capability discovery applies only to PTC sessions.'
+    if (observation.parseStatus === 'unknown-format' || observation.parseStatus === 'incomplete' || observation.parseStatus === 'render-failed') {
+      return 'The latest tools:sdk was not fully understood; capabilities were left unchanged.'
+    }
+    return undefined
+  }
+
   const searchTool = toolDefinition({
     name: 'curate_search',
-    description: 'Search capabilities hidden by curation. Returns names and short descriptions; call curate_describe for signatures before using one.',
+    description: 'Search non-disabled capabilities known to this agent. Returns names, availability, and short descriptions; call curate_describe for signatures before using one.',
     parameters: {
       type: 'object',
       additionalProperties: false,
@@ -188,13 +232,15 @@ export function apply(ctx, config) {
       render: (_args, value) => textResult(
         value.tools.length === 0
           ? value.note ?? 'No discoverable capabilities matched.'
-          : value.tools.map(tool => '- ' + tool.name + (tool.description.length > 0 ? ': ' + tool.description : '')).join('\n')
+          : value.tools.map(tool => '- ' + tool.name + ' [' + tool.availability + ']' + (tool.description.length > 0 ? ': ' + tool.description : '')).join('\n')
             + (value.note === undefined ? '' : '\n\n' + value.note),
       ),
     },
     async execute(args, exec) {
-      const catalog = state.catalogs.get(exec?.agent?.session?.id) ?? seedCatalog
-      if (catalog === undefined) return { tools: [], note: 'No PTC assembly has been observed yet; retry on the next program call.' }
+      const observation = observationFor(exec)
+      const note = catalogNote(observation)
+      if (observation === undefined) return { tools: [], note }
+      const catalog = buildCatalog(observation, policy)
       const limit = Number.isFinite(args.limit) ? Math.max(1, Math.min(50, Math.trunc(args.limit))) : 20
       const rows = searchCatalog(catalog, typeof args.query === 'string' ? args.query : '', limit)
       const result = {
@@ -204,14 +250,14 @@ export function apply(ctx, config) {
           availability: row.availability,
         })),
       }
-      if (rows.length === 0) result.note = 'No matching capability. Broaden the query or check that the name is not disabled.'
+      if (rows.length === 0) result.note = note ?? 'No matching capability. Broaden the query or check that the name is not disabled.'
       return result
     },
   })
 
   const describeTool = toolDefinition({
     name: 'curate_describe',
-    description: 'Return the TypeScript declaration and call form for curated capabilities. Use the returned name with tools["name"](arguments).',
+    description: 'Return the TypeScript declaration and call form for capabilities known to this agent. Use the returned name with tools["name"](arguments).',
     parameters: {
       type: 'object',
       additionalProperties: false,
@@ -230,8 +276,9 @@ export function apply(ctx, config) {
       render: (_args, value) => textResult(value.text),
     },
     async execute(args, exec) {
-      const catalog = state.catalogs.get(exec?.agent?.session?.id) ?? seedCatalog
-      if (catalog === undefined) return { text: 'No PTC assembly has been observed yet; retry on the next program call.' }
+      const observation = observationFor(exec)
+      if (observation === undefined) return { text: 'No PTC assembly has been observed for this agent yet; retry on the next program call.' }
+      const catalog = buildCatalog(observation, policy)
       const requested = Array.isArray(args.names) ? args.names.filter(value => typeof value === 'string') : []
       const found = []
       const missing = []
@@ -240,7 +287,8 @@ export function apply(ctx, config) {
         if (entry === undefined) missing.push(name)
         else found.push(describeEntry(entry))
       }
-      const body = found.length === 0 ? 'No requested capability is catalogued.' : found.join('\n\n')
+      const note = catalogNote(observation)
+      const body = found.length === 0 ? (note ?? 'No requested capability is catalogued.') : found.join('\n\n')
       return {
         text: missing.length === 0
           ? body
@@ -251,7 +299,7 @@ export function apply(ctx, config) {
 
   const promptTool = toolDefinition({
     name: 'curate_prompt',
-    description: 'List the system-prompt sections of the latest assembly with their order and size, plus the active curation policy.',
+    description: 'List the effective system-prompt sections for this agent with their order and size, plus the active curation policy.',
     parameters: { type: 'object', additionalProperties: false, properties: {} },
     output: {
       schema: {
@@ -263,16 +311,21 @@ export function apply(ctx, config) {
       render: (_args, value) => textResult(value.text),
     },
     async execute(_args, exec) {
-      const sections = state.sections.get(exec?.agent?.session?.id) ?? seedSections
-      if (sections === undefined) return { text: 'No assembly observed yet.' }
-      const rows = sections.map(section => section.order + '  ' + section.name + '  (' + Buffer.byteLength(section.text, 'utf8') + ' B)')
-      const sdkInfo = state.sdk.get(exec?.agent?.session?.id)
-      const sdkLines = sdkInfo === undefined
-        ? ['SDK: (not observed)']
-        : ['SDK declared (' + sdkInfo.declared.length + '): ' + sdkInfo.declared.join(', '),
-          'Hidden from SDK (' + sdkInfo.hidden.length + '): ' + (sdkInfo.hidden.length === 0 ? '(none)' : sdkInfo.hidden.join(', '))]
+      const observation = observationFor(exec)
+      if (observation === undefined) return { text: 'No PTC assembly has been observed for this agent yet.' }
+      const rows = (observation.effectiveSections ?? []).map(section => section.order + '  ' + section.name + '  (' + textBytes(section.text) + ' B)' + (section.retire === true ? '  [retired]' : '') + (section.complete === true ? '  [complete]' : ''))
+      const hiddenSet = new Set(hiddenToolNames(observation.entries, policy))
+      const sdkLines = observation.completeSection !== null
+        ? ['SDK: superseded by complete section ' + observation.completeSection]
+        : observation.parseStatus === 'unknown-format' || observation.parseStatus === 'incomplete' || observation.parseStatus === 'render-failed'
+          ? ['SDK: not understood (' + observation.parseStatus + '); official text left unchanged']
+          : observation.entries.length === 0
+            ? ['SDK: (not observed)']
+          : ['SDK declared (' + observation.entries.filter(entry => !hiddenSet.has(entry.name)).length + '): ' + observation.entries.filter(entry => !hiddenSet.has(entry.name)).map(entry => entry.name).join(', '),
+            'Not eager in SDK (' + hiddenSet.size + '): ' + (hiddenSet.size === 0 ? '(none)' : [...hiddenSet].join(', '))]
       return {
         text: 'Sections:\n' + rows.join('\n')
+          + (observation.completeSection === null ? '' : '\nComplete section ' + observation.completeSection + ' replaces the assembled prompt after this waterfall.')
           + '\n' + sdkLines.join('\n')
           + '\n\nPolicy:\n  default availability: ' + policy.defaultAvailability
           + '\n  default disclosure: ' + policy.defaultDisclosure
@@ -286,7 +339,7 @@ export function apply(ctx, config) {
 
   const snapshotTool = toolDefinition({
     name: 'curate_snapshot',
-    description: 'Report the latest assembly: prompt sections with sizes, capability availability, and SDK byte savings.',
+    description: 'Report the effective snapshot for this agent: prompt sections with sizes, capability availability, and steady-state prompt-byte estimates.',
     parameters: { type: 'object', additionalProperties: false, properties: {} },
     output: {
       schema: {
@@ -297,13 +350,13 @@ export function apply(ctx, config) {
       },
       render: (_args, value) => textResult(value.text),
     },
-    async execute() {
-      return { text: describeSnapshot(currentSnapshot()) }
+    async execute(_args, exec) {
+      return { text: describeSnapshot(buildSnapshot({ config: { prompt: promptPolicy, capabilities: policy }, last: observationFor(exec) ?? EMPTY_OBSERVATION, enforcement })) }
     },
   })
 
-  function currentSnapshot() {
-    return buildSnapshot({ config: { prompt: promptPolicy, capabilities: policy }, last: state.last })
+  function currentSnapshot(observation = observations.latest() ?? EMPTY_OBSERVATION) {
+    return buildSnapshot({ config: { prompt: promptPolicy, capabilities: policy }, last: observation, enforcement })
   }
 
   function failure(code, message) {
@@ -316,17 +369,19 @@ export function apply(ctx, config) {
     if (entry === undefined || editor === undefined) {
       return failure('config/unavailable', 'This profile cannot persist plugin configuration.')
     }
-    const next = {
-      prompt: normalizePromptPolicy(raw?.prompt),
-      capabilities: normalizePolicy(raw?.capabilities),
+    if (typeof expectedConfigHash !== 'string' || expectedConfigHash.length === 0) {
+      return failure('config/conflict', 'The saved policy version is missing. Refresh the snapshot and edit again.')
     }
-    const currentHash = hashConfig({ prompt: promptPolicy, capabilities: policy })
-    if (isStaleSave(expectedConfigHash, currentHash)) {
-      return failure('config/conflict', 'Another writer changed the curation policy. Select Read latest and apply the edit again.')
-    }
+    const next = normalizeStoredConfig(raw)
     try {
-      await editor.edit(entry, current => ({ ...(isObject(current) ? current : {}), ...next }))
+      await editor.edit(entry, current => {
+        if (isStaleSave(expectedConfigHash, hashConfig(normalizeStoredConfig(current)))) throw new StaleConfigError()
+        return { ...(isObject(current) ? current : {}), ...next }
+      })
     } catch (error) {
+      if (error instanceof StaleConfigError) {
+        return failure('config/conflict', 'Another writer changed the curation policy. Refresh the snapshot and apply the edit again.')
+      }
       return failure('config/rejected', error instanceof Error ? error.message : String(error))
     }
     return { ok: true, value: { config: next, configHash: hashConfig(next) } }
@@ -334,10 +389,11 @@ export function apply(ctx, config) {
 
   async function invokeRpc(operation, payload) {
     try {
-      if (operation === 'snapshot') return { ok: true, value: currentSnapshot() }
+      const latest = observations.latest() ?? EMPTY_OBSERVATION
+      if (operation === 'snapshot') return { ok: true, value: currentSnapshot(latest) }
       if (operation === 'section') {
         const name = isObject(payload) && typeof payload.name === 'string' ? payload.name : ''
-        const section = state.last.sections.find(candidate => candidate.name === name)
+        const section = latest.sections.find(candidate => candidate.name === name)
         return section === undefined
           ? failure('section/unknown', 'No observed section named ' + JSON.stringify(name) + '.')
           : { ok: true, value: { name, text: section.text } }
@@ -354,6 +410,16 @@ export function apply(ctx, config) {
     yield ctx.tools.register(describeTool)
     yield ctx.tools.register(promptTool)
     yield ctx.tools.register(snapshotTool)
+    if (guardAvailable) {
+      yield ctx.tools.guard(execution => {
+        const target = execution?.name
+        if (execution?.parent === undefined) return undefined
+        if (typeof target !== 'string' || isBridgeTool(target)) return undefined
+        if (availabilityOf(policy, target) !== 'disabled') return undefined
+        const reason = 'Capability "' + target + '" is disabled by the active Curate policy.'
+        return { reason, info: { name: 'CurateToolDisabledError', code: 'CURATE_TOOL_DISABLED' } }
+      })
+    }
   })
 
   const service = { invoke: invokeRpc }
@@ -372,5 +438,5 @@ export function apply(ctx, config) {
     }), 'curate: settings Remote definition')
   })
 
-  ctx.logger?.info?.('curate: active (' + policy.defaultAvailability + ' default, ' + Object.keys(policy.items).length + ' item rules)')
+  ctx.logger?.info?.('curate: active (' + policy.defaultAvailability + ' default, ' + Object.keys(policy.items).length + ' item rules, ' + enforcement + ')')
 }

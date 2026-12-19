@@ -1,6 +1,6 @@
 # Disclose by Rendering
 
-Status: accepted (2026-12-12)
+Status: accepted (2026-12-12), amended by 0003 (2026-12-19)
 
 ## Context
 
@@ -15,12 +15,12 @@ Curate two surfaces without taking execution ownership:
 1. **Prompt sections.** A listener on `system-prompt/assemble` applies `hidden`, `overrides`, and `append` after `next()`, then returns the modified presentation. No host file is touched.
 2. **Capability disclosure.** Parse the rendered `tools:sdk` text into per-declaration blocks, rebuild it without bindings whose availability is `on-demand` or `disabled`, and serve `curate_search` / `curate_describe` from the same parse. The program calls a disclosed binding directly as `tools["name"](arguments)`.
 
-`ctx.tools.restrict` is not used. Availability is a disclosure policy, not an authorization boundary.
+`ctx.tools.restrict` is not used. On-demand remains a disclosure policy, not an authorization boundary. Since DSH exposes `ctx.tools.guard`, `disabled` is also enforced for PTC program calls; see ADR 0003.
 
 ## Consequences
 
-- Hiding works at the prompt level and requires no private API. The retained runtime still binds hidden tools, so a program that already knows a name can call it. Documented in README and DETAIL.
+- Prompt hiding works at the prompt level and requires no private API. The retained runtime still binds on-demand tools, so a program that already knows a name can call them. Disabled PTC program calls are denied by the guard added in ADR 0003.
 - Only the PTC preset is targeted. Native presets have no `tools:sdk` section, so curation is a no-op there.
-- The parser depends on the official renderer's text shape. `parseSdk` returns `undefined` when the shape is unknown, and the assembly is returned unchanged.
+- The parser depends on the official renderer's text shape. A complete parse is required before rendering; unknown or partial text is reported by `parseStatus`, left byte-identical, and does not suppress prompt policy.
 - Bridge tools are ordinary registered tools. They appear in the SDK like any other binding and are exempt from their own hiding.
-- No statistics, budget, recovery, or permissions are implemented in v0.
+- Steady-state byte estimates and a settings page were added later; they are not realized token savings. See ADR 0003.

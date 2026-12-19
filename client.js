@@ -44,14 +44,18 @@ window.__ModuleLoader__.load({
       capturedHoursAgo: 'h ago',
       capturedAt: 'Captured',
       budgetOf: 'of',
-      budgetEstimated: 'estimated',
-      budgetSaved: 'saved',
-      budgetAdded: 'added',
-      budgetUnchanged: 'No reduction yet',
-      budgetPromptText: 'Prompt text',
+      budgetTitle: 'Steady-state prompt size',
+      budgetRaw: 'raw',
+      budgetNote: 'UTF-8 system-prompt bytes after a fresh assembly; existing sessions keep earlier system messages until compaction; bytes are not tokens or the whole conversation.',
+      budgetEstimated: 'estimate',
+      budgetSmaller: 'smaller',
+      budgetAdded: 'larger',
+      budgetUnchanged: 'No steady-state reduction',
+      budgetPromptText: 'Other prompt text',
       budgetBuiltinSdk: 'Built-in SDK',
       budgetMcpSdk: 'MCP SDK',
       budgetToolsSummary: 'tools',
+      sourceSession: 'Latest PTC source session',
       tabCapabilities: 'Capabilities',
       tabPrompt: 'Prompt sections',
       tierFull: 'Visible (full)',
@@ -117,7 +121,7 @@ window.__ModuleLoader__.load({
       fixed: 'Fixed',
       resetTool: 'Reset',
       prompt: 'Prompt sections',
-      promptNote: 'Hidden sections are removed. An override replaces the section text. Appended sections follow the official ones at their order.',
+      promptNote: 'Hidden sections are retired with a retirement notice. An override replaces the section text. Appended sections follow the official ones at their order.',
       noSections: 'No sections observed yet.',
       hide: 'Hide',
       restore: 'Restore',
@@ -136,10 +140,15 @@ window.__ModuleLoader__.load({
       saving: 'Saving and applying policy…',
       discard: 'Discard',
       unsaved: 'Unsaved changes',
-      saved: 'Saved. Changes take effect on the next turn.',
+      saved: 'Saved. Policy applies to the next assembly; savings appear in a new session or after compaction.',
       saveFailed: 'Could not save configuration.',
-      disclosureNote: 'Hiding is disclosure, not authorization. A program that already knows a hidden name can still call it; use DSH permissions for boundaries.',
-      completeNote: 'A complete prompt section replaces the assembled prompt after this plugin runs, so it cannot be hidden or extended here.',
+      disclosureNote: 'On-demand hides the declaration but a program that knows the name may still call it; Disabled is denied at execution for PTC program calls; DSH permissions remain the security boundary.',
+      enforcementWarning: 'This host has no PTC execution guard: Disabled is not enforced on this host, so disabled capabilities remain callable by name.',
+      parseWarning: 'The official tools:sdk was left unchanged: its format was not fully understood or could not be rendered ({status}). Capability disclosure edits do not apply to it.',
+      promptLockedBanner: 'The complete section "{name}" replaces the assembled prompt after the waterfall, so prompt policy is inactive.',
+      promptPolicyErrorWarning: 'The prompt transform failed, so the upstream prompt was left unchanged.',
+      completeNote: 'A complete prompt section is restored after the waterfall and replaces the assembled prompt, so prompt policy is inactive while it is present.',
+      completeLocked: 'Complete · locked',
       sdkWarning: 'Hiding tools:sdk removes every program binding from the next request, including Curate bridge tools.',
       statHidden: 'hidden',
       overrideFor: 'Section text for',
@@ -164,14 +173,18 @@ window.__ModuleLoader__.load({
       capturedHoursAgo: '小时前捕获',
       capturedAt: '捕获于',
       budgetOf: '/',
-      budgetEstimated: '实时估算',
-      budgetSaved: '已节省',
-      budgetAdded: '净增加',
-      budgetUnchanged: '尚未精简',
-      budgetPromptText: '提示词正文',
+      budgetTitle: '稳态提示词大小',
+      budgetRaw: '原始',
+      budgetNote: 'UTF-8 系统提示词字节数，按全新装配计算；已有会话在压缩前仍保留早先的系统消息；字节数不等于 token 数，也不包含整段对话。',
+      budgetEstimated: '估算',
+      budgetSmaller: '减少',
+      budgetAdded: '增大',
+      budgetUnchanged: '稳态无减少',
+      budgetPromptText: '其他提示词正文',
       budgetBuiltinSdk: '内置工具 SDK',
       budgetMcpSdk: 'MCP SDK',
       budgetToolsSummary: '个工具',
+      sourceSession: '最近 PTC 来源会话',
       tabCapabilities: '能力披露',
       tabPrompt: '提示词段落',
       tierFull: '完整可见',
@@ -237,7 +250,7 @@ window.__ModuleLoader__.load({
       fixed: '固定',
       resetTool: '重置',
       prompt: '提示词段落',
-      promptNote: '关闭会移除段落；覆盖会替换段落文本；追加段落在官方段落之后按顺序排列。',
+      promptNote: '关闭的段落会以退出提示标记为已退役；覆盖会替换段落文本；追加段落在官方段落之后按顺序排列。',
       noSections: '还没有观测到段落。',
       hide: '关闭',
       restore: '恢复',
@@ -256,10 +269,15 @@ window.__ModuleLoader__.load({
       saving: '正在保存并应用策略…',
       discard: '放弃',
       unsaved: '有未保存的改动',
-      saved: '已保存，将在下一轮对话生效。',
+      saved: '已保存。策略会在下一次装配生效；节省量需在新会话或压缩后才会出现。',
       saveFailed: '保存配置失败。',
-      disclosureNote: '隐藏只是披露控制，不是授权。知道隐藏名字的程序仍然可以调用它；安全边界请使用 DSH 权限。',
-      completeNote: 'complete 提示词段落会在本插件之后替换整个装配，因此这里无法关闭或追加它。',
+      disclosureNote: '按需会隐藏声明，但知道名字的程序仍可能调用它；禁用会在 PTC 程序调用执行时被拒绝；DSH 权限仍是安全边界。',
+      enforcementWarning: '当前宿主没有 PTC 执行守卫：“禁用”在此宿主上不会被执行，已禁用的能力仍可按名称调用。',
+      parseWarning: '官方 tools:sdk 保持原样：其格式未被完全理解或无法渲染（{status}）。能力披露修改不会应用到它上面。',
+      promptLockedBanner: 'complete 段落“{name}”会在瀑布流之后替换整个已装配提示词，因此提示词策略不生效。',
+      promptPolicyErrorWarning: '提示词转换失败，上游提示词保持不变。',
+      completeNote: 'complete 提示词段落会在瀑布流之后恢复并替换已装配的提示词，因此存在时提示词策略不生效。',
+      completeLocked: 'complete · 已锁定',
       sdkWarning: '关闭 tools:sdk 会让下一次请求失去全部程序绑定，包括 Curate 的桥工具。',
       statHidden: '个已隐藏',
       overrideFor: '段落文本：',
@@ -367,30 +385,34 @@ window.__ModuleLoader__.load({
       return 'builtin'
     }
 
-    function estimateBudget(snapshot, draft, effectiveTool, dirty) {
-      const stats = snapshot?.stats
+    function estimateBudget(snapshot, draft, effectiveTool, estimated) {
+      const stats = snapshot?.stats ?? {}
       const sections = snapshot?.sections ?? []
       const tools = snapshot?.tools ?? []
-      const nonSdkRaw = stats?.nonSdkPromptBytes ?? sections
-        .filter(s => s.appended !== true && s.name !== 'tools:sdk')
-        .reduce((sum, s) => sum + (s.bytes ?? 0), 0)
-      const sdkRaw = stats?.sdkBytes ?? (sections.find(s => s.name === 'tools:sdk')?.bytes ?? 0)
-      const totalRaw = stats?.promptBytes ?? (nonSdkRaw + sdkRaw)
+      const lockedByComplete = snapshot?.promptLockedByComplete === true
+      const parseStatus = snapshot?.parseStatus ?? 'ok'
+      const rawNonSdk = Number.isFinite(stats.nonSdkPromptBytes)
+        ? stats.nonSdkPromptBytes
+        : sections
+          .filter(s => s.appended !== true && s.name !== 'tools:sdk')
+          .reduce((sum, s) => sum + (s.bytes ?? 0), 0)
+      const rawSdk = Number.isFinite(stats.sdkBytes)
+        ? stats.sdkBytes
+        : (sections.find(s => s.name === 'tools:sdk')?.bytes ?? 0)
+      const promptBytes = Number.isFinite(stats.promptBytes) ? stats.promptBytes : rawNonSdk + rawSdk
+      const observedSteady = Number.isFinite(stats.steadyPromptBytes) ? stats.steadyPromptBytes : promptBytes
+      const observedSdk = Number.isFinite(stats.steadySdkBytes)
+        ? stats.steadySdkBytes
+        : Math.max(0, observedSteady - (Number.isFinite(stats.steadyNonSdkPromptBytes) ? stats.steadyNonSdkPromptBytes : 0))
+      const observedNonSdk = Number.isFinite(stats.steadyNonSdkPromptBytes)
+        ? stats.steadyNonSdkPromptBytes
+        : Math.max(0, observedSteady - observedSdk)
 
-      const nonSdkVisible = draft === null
-        ? (stats?.nonSdkPromptVisibleBytes ?? nonSdkRaw)
-        : sections.filter(s => s.appended !== true && s.name !== 'tools:sdk').reduce((sum, s) => {
-            if (draft.prompt.hidden.includes(s.name)) return sum
-            if (Object.hasOwn(draft.prompt.overrides, s.name)) return sum + byteLength(draft.prompt.overrides[s.name])
-            return sum + (s.bytes ?? 0)
-          }, 0) + (draft.prompt.append ?? []).reduce((sum, entry) => sum + byteLength(entry.text), 0)
-
-      const sdkHidden = draft?.prompt?.hidden?.includes('tools:sdk') === true
-      let builtinSdkBytes = 0
-      let mcpSdkBytes = 0
       let keptCount = 0
       let hiddenTools = 0
       let summarizedTools = 0
+      let builtinWeights = 0
+      let mcpWeights = 0
       for (const tool of tools) {
         const eff = effectiveTool(tool.name, tool)
         if (eff.availability !== 'eager') {
@@ -402,39 +424,72 @@ window.__ModuleLoader__.load({
         const entryBytes = eff.disclosure === 'summary'
           ? (tool.summaryBytes ?? tool.bytes ?? 0)
           : (tool.fullBytes ?? tool.bytes ?? 0)
-        const kind = inferGroupKind(tool)
-        if (kind === 'mcp') mcpSdkBytes += entryBytes
-        else builtinSdkBytes += entryBytes
+        if (inferGroupKind(tool) === 'mcp') mcpWeights += entryBytes
+        else builtinWeights += entryBytes
       }
 
-      let sdkVisible = 0
-      if (sdkHidden) {
-        sdkVisible = 0
-        builtinSdkBytes = 0
-        mcpSdkBytes = 0
-      } else if (!dirty && stats !== undefined && Number.isFinite(stats.visibleSdkBytes)) {
-        sdkVisible = stats.visibleSdkBytes
-      } else if (sdkRaw > 0) {
-        const overhead = stats?.sdkOverheadBytes ?? 0
-        const estimated = overhead + builtinSdkBytes + mcpSdkBytes + (keptCount > 0 ? keptCount * 2 : 0)
-        sdkVisible = Math.min(sdkRaw, Math.max(0, estimated))
+      let steadyNonSdkPromptBytes = observedNonSdk
+      let steadySdkBytes = observedSdk
+      if (estimated && !lockedByComplete && draft !== null) {
+        const observedSectionNames = new Set(sections.filter(s => s.appended !== true).map(s => s.name))
+        steadyNonSdkPromptBytes = sections
+          .filter(s => s.appended !== true && s.name !== 'tools:sdk')
+          .reduce((sum, s) => {
+            if (draft.prompt.hidden.includes(s.name)) return sum
+            if (Object.hasOwn(draft.prompt.overrides, s.name)) return sum + byteLength(draft.prompt.overrides[s.name])
+            return sum + (s.bytes ?? 0)
+          }, 0)
+          + (draft.prompt.append ?? []).reduce((sum, entry) => observedSectionNames.has(entry.name) ? sum : sum + byteLength(entry.text), 0)
+
+        const sdkHidden = draft.prompt.hidden.includes('tools:sdk')
+        const hasSdk = sections.some(s => s.name === 'tools:sdk')
+        if (!hasSdk || sdkHidden) {
+          steadySdkBytes = 0
+        } else if (Object.hasOwn(draft.prompt.overrides, 'tools:sdk')) {
+          steadySdkBytes = byteLength(draft.prompt.overrides['tools:sdk'])
+        } else if (parseStatus === 'ok') {
+          const overhead = Number.isFinite(stats.sdkOverheadBytes) ? stats.sdkOverheadBytes : 0
+          const entryEstimate = builtinWeights + mcpWeights
+          const nextEstimate = overhead + entryEstimate + (keptCount > 0 ? keptCount * 2 : 0)
+          steadySdkBytes = Math.min(rawSdk, Math.max(0, nextEstimate))
+        } else {
+          steadySdkBytes = rawSdk
+        }
       }
 
-      const sdkEntriesSum = builtinSdkBytes + mcpSdkBytes
-      const scaledBuiltin = sdkVisible === 0 ? 0 : (sdkEntriesSum > 0 ? Math.round(sdkVisible * (builtinSdkBytes / sdkEntriesSum)) : sdkVisible)
-      const scaledMcp = Math.max(0, sdkVisible - scaledBuiltin)
-      const totalVisible = nonSdkVisible + sdkVisible
-      const savedBytes = Math.max(0, totalRaw - totalVisible)
-      const savedPct = totalRaw > 0 ? Math.round((savedBytes / totalRaw) * 100) : 0
+      const steadyPromptBytes = lockedByComplete
+        ? observedSteady
+        : (estimated ? steadyNonSdkPromptBytes + steadySdkBytes : observedSteady)
+      if (lockedByComplete || !estimated) {
+        steadyNonSdkPromptBytes = observedNonSdk
+        steadySdkBytes = observedSdk
+      }
+      const steadySavedBytes = (!estimated || lockedByComplete) && Number.isFinite(stats.steadySavedBytes)
+        ? stats.steadySavedBytes
+        : Math.max(0, promptBytes - steadyPromptBytes)
+      const steadySavedPct = promptBytes > 0 ? Math.round((steadySavedBytes / promptBytes) * 100) : 0
+
+      let builtinSdkBytes = 0
+      let mcpSdkBytes = 0
+      if (steadySdkBytes > 0) {
+        const weightTotal = builtinWeights + mcpWeights
+        if (lockedByComplete || weightTotal === 0) {
+          builtinSdkBytes = steadySdkBytes
+        } else {
+          builtinSdkBytes = Math.round(steadySdkBytes * (builtinWeights / weightTotal))
+          mcpSdkBytes = Math.max(0, steadySdkBytes - builtinSdkBytes)
+        }
+      }
+
       return {
-        totalRaw,
-        totalVisible,
-        savedBytes,
-        savedPct,
-        nonSdkVisible,
-        sdkVisible,
-        builtinSdkBytes: scaledBuiltin,
-        mcpSdkBytes: scaledMcp,
+        promptBytes,
+        steadyPromptBytes,
+        steadySavedBytes,
+        steadySavedPct,
+        steadyNonSdkPromptBytes,
+        steadySdkBytes,
+        builtinSdkBytes,
+        mcpSdkBytes,
         hiddenTools,
         summarizedTools,
         toolCount: tools.length,
@@ -567,6 +622,7 @@ window.__ModuleLoader__.load({
         '.curate-budget{border:1px solid var(--dsw-alias-settings-card-stroke,var(--dsw-alias-border-l2));border-radius:12px;padding:12px 14px;background:var(--dsw-alias-settings-card-fill,transparent);display:flex;flex-direction:column;gap:8px}',
         '.curate-budget-head{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:6px 10px}',
         '.curate-budget-main{display:flex;align-items:baseline;gap:6px;flex-wrap:wrap}',
+        '.curate-budget-title{font-size:12px;font-weight:600;color:var(--dsw-alias-label-secondary)}',
         '.curate-budget-main strong{font-size:18px;font-weight:600;letter-spacing:-0.01em}',
         '.curate-budget-raw{color:var(--dsw-alias-label-tertiary);font-size:12px}',
         '.curate-budget-saved{display:inline-flex;align-items:center;border-radius:999px;padding:2px 8px;font-size:11px;font-weight:500;background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-state-success-primary)}',
@@ -639,23 +695,26 @@ window.__ModuleLoader__.load({
     }
 
     function BudgetBar({ budget, dirty, t }) {
-      const denom = budget.totalVisible > 0 ? budget.totalVisible : 1
-      const promptPct = budget.totalVisible > 0 ? Math.max(0, (budget.nonSdkVisible / denom) * 100) : 0
-      const builtinPct = budget.totalVisible > 0 ? Math.max(0, (budget.builtinSdkBytes / denom) * 100) : 0
-      const mcpPct = budget.totalVisible > 0 ? Math.max(0, (budget.mcpSdkBytes / denom) * 100) : 0
-      const netAdded = Math.max(0, budget.totalVisible - budget.totalRaw)
+      const total = budget.steadyPromptBytes
+      const denom = total > 0 ? total : 1
+      const promptPct = total > 0 ? Math.max(0, (budget.steadyNonSdkPromptBytes / denom) * 100) : 0
+      const builtinPct = total > 0 ? Math.max(0, (budget.builtinSdkBytes / denom) * 100) : 0
+      const mcpPct = total > 0 ? Math.max(0, (budget.mcpSdkBytes / denom) * 100) : 0
+      const netAdded = Math.max(0, total - budget.promptBytes)
       return h('div', { className: 'curate-budget' },
         h('div', { className: 'curate-budget-head' },
           h('div', { className: 'curate-budget-main' },
-            h('strong', null, (dirty ? '≈ ' : '') + formatBytes(budget.totalVisible)),
-            h('span', { className: 'curate-budget-raw' }, t('budgetOf') + ' ' + formatBytes(budget.totalRaw)),
+            h('span', { className: 'curate-budget-title' }, t('budgetTitle')),
+            h('strong', null, (dirty ? '≈ ' : '') + formatBytes(total)),
+            h('span', { className: 'curate-budget-raw' }, t('budgetOf') + ' ' + formatBytes(budget.promptBytes) + ' ' + t('budgetRaw')),
             dirty ? h('span', { className: 'curate-chip' }, t('budgetEstimated')) : null),
-          budget.savedBytes > 0
+          budget.steadySavedBytes > 0
             ? h('span', { className: 'curate-budget-saved' },
-                t('budgetSaved') + ' ' + formatBytes(budget.savedBytes) + ' (' + budget.savedPct + '%)')
+                t('budgetSmaller') + ' ' + formatBytes(budget.steadySavedBytes) + ' (' + budget.steadySavedPct + '%)')
             : netAdded > 0
               ? h('span', { className: 'curate-budget-added' }, '+' + formatBytes(netAdded) + ' ' + t('budgetAdded'))
               : h('span', { className: 'curate-budget-raw' }, t('budgetUnchanged'))),
+        h('p', { className: 'curate-note' }, t('budgetNote')),
         h('div', { className: 'curate-budget-bar', 'aria-hidden': true },
           promptPct > 0 ? h('div', { className: 'curate-seg-prompt', style: { width: promptPct.toFixed(1) + '%' } }) : null,
           builtinPct > 0 ? h('div', { className: 'curate-seg-builtin', style: { width: builtinPct.toFixed(1) + '%' } }) : null,
@@ -663,7 +722,7 @@ window.__ModuleLoader__.load({
         h('div', { className: 'curate-budget-legend' },
           h('span', { className: 'curate-legend-item' },
             h('span', { className: 'curate-dot curate-seg-prompt' }),
-            t('budgetPromptText') + ' ' + formatBytes(budget.nonSdkVisible)),
+            t('budgetPromptText') + ' ' + formatBytes(budget.steadyNonSdkPromptBytes)),
           h('span', { className: 'curate-legend-item' },
             h('span', { className: 'curate-dot curate-seg-builtin' }),
             t('budgetBuiltinSdk') + ' ' + formatBytes(budget.builtinSdkBytes)),
@@ -836,6 +895,7 @@ window.__ModuleLoader__.load({
       uiStore.showEmptySections = showEmptySections
 
       const dirty = snapshot !== null && draft !== null && !sameConfig(draft, snapshot.config)
+      const promptLocked = snapshot?.promptLockedByComplete === true
 
       function patch(mutator) {
         setDraft(current => {
@@ -919,6 +979,7 @@ window.__ModuleLoader__.load({
       }
 
       function toggleHidden(name) {
+        if (promptLocked) return
         if (sectionPanel !== null && sectionPanel.name === name && sectionPanel.mode === 'edit' && !draft?.prompt.hidden.includes(name)) {
           setSectionPanel({ name, mode: 'preview', showRaw: false })
         }
@@ -957,11 +1018,13 @@ window.__ModuleLoader__.load({
       }
 
       function beginOverride(name, observed) {
+        if (promptLocked) return
         setSectionPanel({ name, mode: 'edit', showRaw: false })
         if (observed && sectionCache[name]?.text === undefined) void fetchSectionText(name)
       }
 
       function updateOverrideText(name, value) {
+        if (promptLocked) return
         const rawText = sectionCache[name]?.text
         patch(next => {
           if (rawText !== undefined && value === rawText) delete next.prompt.overrides[name]
@@ -970,6 +1033,7 @@ window.__ModuleLoader__.load({
       }
 
       function resetOverride(name) {
+        if (promptLocked) return
         patch(next => { delete next.prompt.overrides[name] })
         if (sectionPanel !== null && sectionPanel.name === name && sectionPanel.mode === 'edit') {
           setSectionPanel({ name, mode: 'preview', showRaw: false })
@@ -1167,9 +1231,9 @@ window.__ModuleLoader__.load({
         })
       }
       const filteredEditableNames = visibleTools.filter(name => toolByName.get(name)?.locked !== true)
-      const hasDisabledCapability = draft !== null && (
-        draft.capabilities.defaultAvailability === 'disabled'
-        || Object.values(draft.capabilities.items).some(item => item.availability === 'disabled')
+      const hasNonEagerCapability = draft !== null && (
+        draft.capabilities.defaultAvailability !== 'eager'
+        || Object.values(draft.capabilities.items).some(item => item.availability !== 'eager')
       )
       function isGroupExpanded(group) {
         if (Object.hasOwn(expandedGroups, group.id)) return expandedGroups[group.id]
@@ -1185,7 +1249,7 @@ window.__ModuleLoader__.load({
       const existingSectionSet = new Set((snapshot?.sections ?? []).filter(section => section.appended !== true).map(section => section.name))
       const sectionNames = (snapshot === null || draft === null ? [] : union(
         snapshot.sections.filter(section => section.appended !== true).map(section => section.name),
-        [...draft.prompt.hidden, ...Object.keys(draft.prompt.overrides)],
+        promptLocked ? [] : [...draft.prompt.hidden, ...Object.keys(draft.prompt.overrides)],
       )).sort((left, right) => {
         const leftRow = rows.get(left)
         const rightRow = rows.get(right)
@@ -1198,8 +1262,8 @@ window.__ModuleLoader__.load({
       const activeSectionNames = []
       for (const name of sectionNames) {
         const row = rows.get(name)
-        const hidden = draft?.prompt.hidden.includes(name) === true
-        const overridden = draft !== null && Object.hasOwn(draft.prompt.overrides, name)
+        const hidden = !promptLocked && draft?.prompt.hidden.includes(name) === true
+        const overridden = !promptLocked && draft !== null && Object.hasOwn(draft.prompt.overrides, name)
         const focused = sectionPanel !== null && sectionPanel.name === name
         if (row !== undefined && row.bytes === 0 && !hidden && !overridden && !focused) emptySectionNames.push(name)
         else activeSectionNames.push(name)
@@ -1211,25 +1275,25 @@ window.__ModuleLoader__.load({
           name,
           order: rows.get(name)?.order ?? Number.MAX_SAFE_INTEGER,
         })),
-        ...(draft?.prompt.append ?? []).map((entry, index) => ({
+        ...(promptLocked ? [] : (draft?.prompt.append ?? []).map((entry, index) => ({
           kind: 'append',
           key: 'app:' + index,
           entry,
           index,
           name: entry.name,
           order: Number.isFinite(entry.order) ? entry.order : 9900,
-        })),
+        }))),
       ].sort((a, b) => {
         if (a.order !== b.order) return a.order - b.order
         if (a.kind !== b.kind) return a.kind === 'section' ? -1 : 1
         return a.name < b.name ? -1 : a.name > b.name ? 1 : 0
       })
-      const budgetEstimated = dirty || saving || unconfirmedTarget !== null
+      const budgetEstimated = (dirty || saving || unconfirmedTarget !== null) && !promptLocked
       const budget = snapshot === null ? null : estimateBudget(snapshot, draft, effectiveTool, budgetEstimated)
       const customToolCount = draft === null ? 0 : Object.keys(draft.capabilities.items).length
-      const modifiedPromptCount = draft === null ? 0
+      const modifiedPromptCount = draft === null || promptLocked ? 0
         : draft.prompt.hidden.length + Object.keys(draft.prompt.overrides).length + (draft.prompt.append?.length ?? 0)
-      const appendIssue = draft === null ? null : appendProblem(draft, existingSectionSet)
+      const appendIssue = draft === null || promptLocked ? null : appendProblem(draft, existingSectionSet)
       const saveBlocked = saving || draftDrift
 
       function onInlineConfirmKeyDown(event) {
@@ -1258,6 +1322,9 @@ window.__ModuleLoader__.load({
         h('div', { className: 'curate-top' },
           h('div', { className: 'curate-head' }, h('h2', null, t('title')), h('p', null, t('subtitle'))),
           h('div', { className: 'curate-meta-row' },
+            status === 'ready' && snapshot?.observedAt != null && snapshot?.source?.sessionId
+              ? h('span', { className: 'curate-chip', title: t('sourceSession'), style: { maxWidth: '340px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, t('sourceSession') + ' · ' + snapshot.source.sessionId)
+              : null,
             status === 'ready' && snapshot?.observedAt != null
               ? h('span', { className: 'curate-note', title: new Date(snapshot.observedAt).toLocaleString() }, formatRelativeTime(snapshot.observedAt, t))
               : null,
@@ -1297,6 +1364,9 @@ window.__ModuleLoader__.load({
           unconfirmedTarget !== null ? h('button', { type: 'button', className: 'curate-button', disabled: refreshing, onClick: () => { void retryConfirmSave() } }, t('retryConfirm')) : null) : null,
         error !== null && status !== 'error' ? h('div', { className: 'curate-banner curate-banner-error', role: 'alert' }, error) : null,
         status === 'ready' && snapshot?.observedAt === null ? h('div', { className: 'curate-banner' }, t('noAssembly')) : null,
+        status === 'ready' && typeof snapshot?.promptPolicyError === 'string'
+          ? h('div', { className: 'curate-banner curate-banner-error', role: 'alert' }, t('promptPolicyErrorWarning') + ' ' + snapshot.promptPolicyError)
+          : null,
         status === 'ready' && budget !== null && snapshot?.observedAt !== null
           ? h(BudgetBar, { budget, dirty: budgetEstimated, t })
           : null,
@@ -1318,6 +1388,12 @@ window.__ModuleLoader__.load({
         status === 'ready' && draft !== null && activeTab === 'capabilities' ? h('section', {
           className: 'curate-card', role: 'tabpanel', id: 'curate-panel-capabilities', 'aria-labelledby': 'curate-tab-capabilities',
         },
+          snapshot.enforcement === 'disclosure-only'
+            ? h('div', { className: 'curate-banner curate-banner-error', role: 'alert' }, t('enforcementWarning'))
+            : null,
+          snapshot.parseStatus === 'unknown-format' || snapshot.parseStatus === 'incomplete' || snapshot.parseStatus === 'render-failed'
+            ? h('div', { className: 'curate-banner curate-banner-error', role: 'alert' }, t('parseWarning').replace('{status}', snapshot.parseStatus))
+            : null,
           h('div', { className: 'curate-toolbar' },
             h('div', { className: 'curate-toolbar-row' },
               h('label', { className: 'curate-field', style: { flex: '1 1 140px' } }, t('defaultTier'),
@@ -1356,7 +1432,7 @@ window.__ModuleLoader__.load({
                 'aria-pressed': statusFilter === id ? 'true' : 'false',
                 onClick: () => setStatusFilter(id),
               }, label)))),
-          hasDisabledCapability ? h('div', { className: 'curate-banner' }, t('disclosureNote')) : null,
+          hasNonEagerCapability ? h('div', { className: 'curate-banner' }, t('disclosureNote')) : null,
           (needle.length > 0 || statusFilter !== 'all') && filteredEditableNames.length > 0
             ? h('div', { className: 'curate-batch-bar' },
                 h('span', null, t('filteredBatchPrefix') + ' ' + filteredEditableNames.length),
@@ -1410,17 +1486,25 @@ window.__ModuleLoader__.load({
         status === 'ready' && draft !== null && activeTab === 'prompt' ? h('section', {
           className: 'curate-card', role: 'tabpanel', id: 'curate-panel-prompt', 'aria-labelledby': 'curate-tab-prompt',
         },
+          promptLocked
+            ? h('div', { className: 'curate-banner', role: 'status' }, t('promptLockedBanner').replace('{name}', snapshot.completeSection ?? ''))
+            : null,
           h('div', { className: 'curate-top' },
             h('div', { className: 'curate-head' }, h('h3', null, t('prompt')), h('p', { className: 'curate-note' }, t('promptNote'))),
             h('button', {
               type: 'button', className: 'curate-button',
-              onClick: () => { setAppendTouched(false); patch(next => {
-                let index = 1
-                while (next.prompt.append.some(entry => entry.name === 'curate:custom-' + index)) index += 1
-                next.prompt.append.push({ name: 'curate:custom-' + index, order: 9900, text: '' })
-              }) },
+              disabled: promptLocked,
+              onClick: () => {
+                if (promptLocked) return
+                setAppendTouched(false)
+                patch(next => {
+                  let index = 1
+                  while (next.prompt.append.some(entry => entry.name === 'curate:custom-' + index)) index += 1
+                  next.prompt.append.push({ name: 'curate:custom-' + index, order: 9900, text: '' })
+                })
+              },
             }, t('addSection'))),
-          draft.prompt.hidden.includes('tools:sdk')
+          !promptLocked && draft.prompt.hidden.includes('tools:sdk')
             ? h('p', { className: 'curate-banner curate-banner-error', role: 'alert' }, t('sdkWarning'))
             : null,
           appendTouched && appendIssue !== null ? h('p', { className: 'curate-banner curate-banner-error', role: 'alert' }, t(appendIssue)) : null,
@@ -1437,8 +1521,9 @@ window.__ModuleLoader__.load({
             const name = item.name
             const row = rows.get(name)
             const observed = row !== undefined
-            const hidden = draft.prompt.hidden.includes(name)
-            const overridden = Object.hasOwn(draft.prompt.overrides, name)
+            const rowLocked = row?.locked === true || row?.complete === true
+            const hidden = !promptLocked && draft.prompt.hidden.includes(name)
+            const overridden = !promptLocked && Object.hasOwn(draft.prompt.overrides, name)
             const isOpen = sectionPanel !== null && sectionPanel.name === name
             const isEditing = isOpen && sectionPanel.mode === 'edit'
             const cached = sectionCache[name]
@@ -1447,8 +1532,8 @@ window.__ModuleLoader__.load({
             const displayBytes = overridden ? byteLength(draft.prompt.overrides[name]) : row?.bytes
             const sizeLabel = row === undefined
               ? t('notObserved')
-              : (name === 'tools:sdk' && !hidden && !overridden && budget !== null && budget.sdkVisible !== row.bytes
-                ? row.order + ' · ' + formatBytes(budget.sdkVisible) + ' / ' + formatBytes(row.bytes)
+              : (name === 'tools:sdk' && !promptLocked && !hidden && !overridden && budget !== null && budget.steadySdkBytes !== row.bytes
+                ? row.order + ' · ' + formatBytes(budget.steadySdkBytes) + ' / ' + formatBytes(row.bytes)
                 : row.order + ' · ' + formatBytes(displayBytes))
             const truncated = typeof activeText === 'string' && activeText.length > PREVIEW_CHAR_LIMIT
             return h('div', { key: item.key },
@@ -1465,23 +1550,25 @@ window.__ModuleLoader__.load({
                     + (overridden ? ' · ' + t('overriddenState') : '')
                     + (toolHint !== null ? ' · ' + toolHint : ''))),
                 h('div', { className: 'curate-actions' },
-                  row?.locked === true ? h('span', { className: 'curate-chip' }, t('fixed')) : null,
+                  row?.complete === true
+                    ? h('span', { className: 'curate-chip' }, t('completeLocked'))
+                    : rowLocked ? h('span', { className: 'curate-chip' }, t('fixed')) : null,
                   h('button', {
                     type: 'button', className: 'curate-button',
                     'aria-label': (isOpen ? t('closePreview') : t('previewSection')) + ' ' + name,
                     onClick: () => togglePreviewSection(name, observed),
                   }, isOpen ? t('closePreview') : t('previewSection')),
                   h('button', {
-                    type: 'button', className: 'curate-button', disabled: row?.locked === true && !hidden,
+                    type: 'button', className: 'curate-button', disabled: promptLocked || (rowLocked && !hidden),
                     'aria-label': (hidden ? t('restore') : t('hide')) + ' ' + name,
                     onClick: () => toggleHidden(name),
                   }, hidden ? t('restore') : t('hide')),
                   h('button', {
-                    type: 'button', className: 'curate-button', disabled: hidden || row?.locked === true,
+                    type: 'button', className: 'curate-button', disabled: promptLocked || hidden || rowLocked,
                     'aria-label': t('editOverride') + ' ' + name,
                     onClick: () => beginOverride(name, observed),
                   }, t('editOverride')),
-                  overridden ? h('button', {
+                  overridden && !promptLocked ? h('button', {
                     type: 'button', className: 'curate-button', 'aria-label': t('resetOverride') + ' ' + name,
                     onClick: () => resetOverride(name),
                   }, t('resetOverride')) : null)),
@@ -1517,7 +1604,7 @@ window.__ModuleLoader__.load({
                             if (nextRaw && sectionCache[name]?.text === undefined) void fetchSectionText(name)
                           },
                         }, sectionPanel.showRaw ? t('viewOverride') : t('viewOriginal')) : null,
-                        !hidden && row?.locked !== true ? h('button', {
+                        !promptLocked && !hidden && !rowLocked ? h('button', {
                           type: 'button', className: 'curate-button',
                           onClick: () => beginOverride(name, observed),
                         }, t('editOverride')) : null))
@@ -1537,8 +1624,9 @@ window.__ModuleLoader__.load({
                   h('span', { className: 'curate-name' }, name),
                   h('span', { className: 'curate-desc' }, row.order + ' · 0 B')),
                 h('div', { className: 'curate-actions' },
-                  h('button', { type: 'button', className: 'curate-button', 'aria-label': t('hide') + ' ' + name, onClick: () => toggleHidden(name) }, t('hide')),
-                  h('button', { type: 'button', className: 'curate-button', 'aria-label': t('editOverride') + ' ' + name, onClick: () => beginOverride(name, true) }, t('editOverride'))))
+                  row?.complete === true ? h('span', { className: 'curate-chip' }, t('completeLocked')) : null,
+                  h('button', { type: 'button', className: 'curate-button', disabled: promptLocked || row?.locked === true, 'aria-label': t('hide') + ' ' + name, onClick: () => toggleHidden(name) }, t('hide')),
+                  h('button', { type: 'button', className: 'curate-button', disabled: promptLocked || row?.locked === true, 'aria-label': t('editOverride') + ' ' + name, onClick: () => beginOverride(name, true) }, t('editOverride'))))
             }) : null) : null,
           h('details', { className: 'curate-details' },
             h('summary', null, t('advancedNotes')),

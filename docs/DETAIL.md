@@ -10,98 +10,65 @@ The plugin listens on `system-prompt/assemble` and applies, in order:
 2. replace a section's text;
 3. append new sections.
 
-Edits apply to the next assembly. A hidden section is retired, so a session that
-already admitted it receives a retirement notice on the next request. No host
-file is modified.
+Edits apply to the next assembly. A hidden section is retired, so a session that already admitted it receives a retirement notice on the next request. No host file is modified.
+
+A `complete` prompt section is captured from the waterfall input. DSH restores it as the sole section after the waterfall; Curate returns the presentation unchanged and marks prompt policy as inactive instead of claiming edits or savings.
+
+## Observation scope
+
+Policy is global. Observations belong to the Agent/session and tool step that assembled them. `curate_search`, `curate_describe`, `curate_prompt` and `curate_snapshot` read only the calling Agent's observation. If none exists they say so; they never fall back to another session.
+
+The settings page is global and reads the latest PTC observation in the Host process, labelled with its source session. Native or session-less assemblies do not replace it. The page keeps the last raw PTC observation across a plugin reload, but agent tools never consult that cache.
 
 ## Settings page
 
-**Settings → Curate** (Chinese nav label: **设置 → 上下文精简**) reads the last
-assembly from the Host and organizes both surfaces in DSH's Settings panel with
-a top **Context budget** bar and segmented **Capabilities** and **Prompt
-sections** tabs.
+**Settings → Curate** (Chinese nav label: **设置 → 上下文精简**) reads the latest PTC observation and organizes both surfaces with a top **Steady-state prompt size** bar and segmented **Capabilities** and **Prompt sections** tabs.
 
-### Context budget
+### Steady-state prompt size
 
-The **Context budget** bar reports one consistent total context size
-(`Prompt text + Built-in SDK + MCP SDK`, reflecting curated `tools:sdk`), byte
-and percentage savings against the raw assembly, and a breakdown of observed and
-hidden tools. While editing before saving, the total updates in real time with a
-`≈` estimate.
+The bar reports UTF-8 bytes of the prompt a fresh assembly would have under the active policy: other prompt text, Built-in SDK, and MCP SDK. While editing it shows an estimate from the last observed text.
+
+These are not tokens, do not include conversation or tool results, and are not immediately realized savings. DSH appends replacement system messages and keeps earlier ones until compaction. The page says so next to the number. A `complete` section counts only itself and disables prompt-policy editing.
 
 ### Capabilities tab
 
-- **Single-axis 4-tier control**: each tool and the default policy use one
-  selector mapped to the unchanged YAML `availability` and `disclosure` fields:
-  **Visible (full)** (`eager` + `full`), **Summary only** (`eager` + `summary`),
-  **On demand** (`on-demand`), and **Disabled** (`disabled`).
-- **Collapsible source groups & batch actions**: tools are grouped into
-  **Built-in tools**, per-server **MCP · `<server>`**, and **Curate (fixed)**.
-  Editable groups expose a group-level tier selector, and active text or status
-  filters show a batch bar to set all matched tools at once.
-- **Sorting, filtering, and presets**: sort by byte size (default, largest
-  first) or name (A–Z); filter by text or status (**All**, **Custom**,
-  **Visible**, **Disabled**); or apply quick-start presets (**All visible**,
-  **Core tools visible · rest on demand**, **All on demand**).
-- **Contextual disclosure notice**: whenever any tool is disabled (by default
-  or per-tool rule), the tab displays the disclosure-vs-authorization reminder.
+- **Single-axis 4-tier control**: **Visible (full)** (`eager` + `full`), **Summary only** (`eager` + `summary`), **On demand** (`on-demand`), and **Disabled** (`disabled`).
+- **Source groups & batch actions**: Built-in tools, per-server **MCP · `<server>`**, and **Curate (fixed)** bridge tools; group-level and filtered batch edits.
+- **Sorting, filtering, presets**: sort by byte size or name; filter by text or status; apply quick-start presets.
+- **Semantics**: on-demand removes the SDK declaration but a known name stays callable. Disabled removes it from discovery and denies PTC program calls through `ctx.tools.guard`. DSH permissions remain the security boundary. A warning explains both; another warning appears if the Host lacks the guard. Bridge tools are fixed and exempt.
+- **Parse failure**: if `tools:sdk` cannot be fully accounted for, the official text is left unchanged, the tab reports the parse status, and search returns a note rather than a stale catalog.
 
 ### Prompt sections tab
 
-- **Read-only preview & single-layer inline editing**: expand any observed
-  section — including `tools:sdk` and hidden sections — to inspect its text
-  (with original/override switching when overridden). **Edit text** opens an
-  inline editor synced directly to the draft, and **Reset** clears the override.
-- **Unified ordered timeline & placement presets**: observed and appended
-  sections are listed together by `order`. Appended sections support semantic
-  placement presets (**Top instructions (100)**, **Before tools (4500)**, **End
-  of prompt (9900)**) or a **Custom order**.
-- **Collapsed empty sections & tool-status hints**: unedited `0 B` empty
-  sections fold behind a toggle by default, and `mcp:*` / `tool:*` sections show
-  passive status hints (**Tools on demand** or **Tools disabled**) when their
-  corresponding tools are no longer eagerly visible.
+- **Read-only preview & inline editing**: expand observed sections, including `tools:sdk` and retired sections. **Edit text** syncs directly with the draft; **Reset** clears the override.
+- **Ordered timeline & placement presets**: official and appended sections share an `order` timeline with **Top instructions (100)**, **Before tools (4500)**, **End of prompt (9900)**, or **Custom order**.
+- **Empty folding & tool hints**: unedited `0 B` sections fold by default; `mcp:*` and `tool:*` sections show passive status hints when their tools are not eager.
+- **Complete lock**: a persistent banner names the complete section, marks it locked, and disables prompt policy controls for that observation.
 
 ### Draft safety and saving
 
-- **In-memory draft preservation**: unsaved edits stay in memory when switching
-  Settings sections or closing and reopening the modal. If the saved profile
-  changed in the meantime, drift detection lets you either load the latest
-  policy or keep editing your draft.
-- **Inline confirmations**: discarding unsaved edits or refreshing over a dirty
-  draft uses inline confirmation banners (with `Escape` to cancel) instead of
-  browser dialogs.
-- **Conflict-safe saving & confirmation**: **Save** writes the profile patch
-  through the Host configuration editor using the loaded config hash, so a
-  concurrent writer fails with a conflict instead of silently overwriting it.
-  Because the configuration is an ordinary Cordis field, saving restarts the
-  plugin; the page polls briefly to confirm the restarted snapshot (offering a
-  retry check if still pending) while retaining the last assembly so the view
-  does not blank. A request arriving inside that restart window sees the
-  official, uncurated assembly; the next request observes the saved policy.
+- **Draft preservation**: unsaved edits stay in memory across Settings navigation and modal reopens. Drift detection compares the loaded config hash with the latest snapshot.
+- **Inline confirmations**: discard and refresh confirmations stay inline; `Escape` cancels.
+- **Conflict-safe save**: **Save** requires the loaded config hash and compares it inside `configEditor.edit()`'s locked `change(current)` callback using the normalized config. Missing or stale hashes fail with `config/conflict`; a concurrent writer is never silently overwritten. Saving restarts the plugin; the page polls for the restarted active config while keeping the old preview visible.
+- A request during the restart window sees the official, uncurated assembly. The next request observes the saved policy.
 
-`curate_snapshot` returns the same projection to the Agent for self-checks.
+`curate_snapshot` returns the same projection for the calling Agent. `curate_prompt` lists that Agent's effective sections and active policy.
 
 ## Capability disclosure
 
-The official PTC registry renders every program binding into `tools:sdk`, and publishes no reader for the binding definitions. Curate parses that rendered section, removes bindings whose availability is `on-demand` or `disabled`, and serves four bridge tools:
+The official PTC registry renders program bindings into `tools:sdk` and exposes no publicly retrievable binding reader. Curate parses the rendered section, removes declarations whose availability is `on-demand` or `disabled`, and uses the same parse for four bridge tools:
 
-- `curate_search`: find a hidden capability by name or description.
-- `curate_describe`: return its TypeScript declaration and call form.
-- `curate_prompt`: list the latest prompt sections and the active policy.
-- `curate_snapshot`: print the same projection the settings page renders.
+- `curate_search`: search non-disabled capabilities known to this Agent; returns names, availability and short descriptions.
+- `curate_describe`: return a declaration and call form.
+- `curate_prompt`: list this Agent's effective prompt sections and active policy.
+- `curate_snapshot`: report this Agent's snapshot with steady-state byte estimates.
 
-The bridge tools stay visible even when the page edits another tool's
-availability; the page groups them under **Curate (fixed)** and marks them
-**Fixed**.
-
-The program then calls the capability directly, for example `await tools["web_search"]({ queries: ["..."] })`.
+The program calls a disclosed capability directly, for example `await tools["web_search"]({ queries: ["..."] })`.
 
 ## Limits
 
-Disclosure is not authorization. Hidden bindings remain callable by name because the retained runtime still binds them. Use DSH permissions for security boundaries.
+Disclosure is not authorization. On-demand bindings remain callable by name. `disabled` is enforced by the guard for PTC program calls, not by removing the runtime binding, and it does not replace DSH permissions. Native presets are not rewritten.
 
-A `complete` prompt section is restored after the assembly waterfall and cannot
-be hidden, overridden, or extended.
+Earlier system messages remain until compaction; a hidden declaration, retirement notice or previously learned tool name may stay in history. The steady-state bytes do not claim those back.
 
-Hiding a prompt section retires it: sessions that already admitted the section
-receive a retirement notice instead of silently keeping the old instructions.
+Bridge tools are fixed and exempt from policy. Only the official PTC surface is curated. The parser is version-shaped: an unknown or partial `tools:sdk` is reported and returned unchanged; prompt policy can still apply independently.

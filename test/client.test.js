@@ -146,22 +146,33 @@ function createClientContext(invoke) {
 
 const SAMPLE_SNAPSHOT = {
   observedAt: 1700000000000,
+  source: { sessionId: 'ptc-session' },
+  completeSection: null,
+  promptLockedByComplete: false,
+  promptPolicyError: null,
+  parseStatus: 'ok',
+  enforcement: 'guarded',
+  measurement: { unit: 'bytes', basis: 'steady-state-prompt', caveat: 'existing-sessions-keep-earlier-system-messages-until-compaction' },
   configHash: 'abcd1234',
   config: {
     prompt: { hidden: [], overrides: {}, append: [] },
     capabilities: { defaultAvailability: 'eager', defaultDisclosure: 'full', items: {} },
   },
   sections: [{ name: 'harness:identity', order: -1000, bytes: 48, hidden: false, overridden: false, appended: false, locked: false }],
-  tools: [{ name: 'web_search', description: 'Search web', availability: 'eager', disclosure: 'full', bytes: 2048, locked: false }],
+  tools: [{ name: 'web_search', description: 'Search web', availability: 'eager', disclosure: 'full', bytes: 2048, fullBytes: 2048, summaryBytes: 1900, group: { id: 'builtin', kind: 'builtin', server: null, shortName: 'web_search' }, locked: false }],
   stats: {
     toolCount: 1,
     hiddenToolCount: 0,
     summarizedToolCount: 0,
     sdkBytes: 2048,
-    visibleSdkBytes: 2048,
-    savedBytes: 0,
+    steadySdkBytes: 2048,
+    sdkOverheadBytes: 0,
+    sdkSavedBytes: 0,
     promptBytes: 4096,
-    promptVisibleBytes: 4096,
+    steadyPromptBytes: 4096,
+    steadySavedBytes: 0,
+    nonSdkPromptBytes: 2048,
+    steadyNonSdkPromptBytes: 2048,
     hiddenSectionCount: 0,
     overriddenSectionCount: 0,
     appendedCount: 0,
@@ -357,7 +368,7 @@ test('CurateSection keeps locked bridge tools eager, allows restoring hidden too
   assert.equal(restoreSdk.props.disabled, false)
 })
 
-test('CurateSection renders unified budget bar with live estimation and keyboard tab switching', async () => {
+test('CurateSection renders the steady-state prompt size bar with an honest live estimate and keyboard tab switching', async () => {
   const harness = createReactHarness()
   const plugin = loadClient(harness.React)
   const budgetSnapshot = {
@@ -372,9 +383,9 @@ test('CurateSection renders unified budget bar with live estimation and keyboard
     ],
     stats: {
       toolCount: 2, hiddenToolCount: 0, summarizedToolCount: 0,
-      sdkBytes: 10000, visibleSdkBytes: 10000, sdkOverheadBytes: 1000, savedBytes: 0,
-      promptBytes: 11000, promptVisibleBytes: 11000, totalSavedBytes: 0,
-      nonSdkPromptBytes: 1000, nonSdkPromptVisibleBytes: 1000,
+      sdkBytes: 10000, steadySdkBytes: 10000, sdkOverheadBytes: 1000, sdkSavedBytes: 0,
+      promptBytes: 11000, steadyPromptBytes: 11000, steadySavedBytes: 0,
+      nonSdkPromptBytes: 1000, steadyNonSdkPromptBytes: 1000,
       hiddenSectionCount: 0, overriddenSectionCount: 0, appendedCount: 0,
     },
   }
@@ -393,15 +404,27 @@ test('CurateSection renders unified budget bar with live estimation and keyboard
   await new Promise(resolve => setTimeout(resolve, 20))
   const initialNodes = flattenNodes(harness.getTree())
   const initialTexts = initialNodes.filter(n => typeof n === 'string')
-  assert.ok(initialTexts.some(text => text.includes('Prompt text')))
+  assert.ok(initialTexts.includes('Steady-state prompt size'))
+  assert.ok(initialTexts.includes(en.budgetNote))
+  assert.ok(initialTexts.some(text => text.includes('Other prompt text')))
   assert.ok(initialTexts.some(text => text.includes('MCP SDK')))
+  assert.ok(initialTexts.includes(en.budgetUnchanged))
+  assert.ok(initialTexts.some(text => text.includes('of 10.7 KB raw')))
+  assert.equal(initialTexts.some(text => text.startsWith('≈ ')), false)
+  assert.ok(initialTexts.some(text => text.includes('Other prompt text') && text.includes('1000 B')))
+  assert.ok(initialTexts.some(text => text.includes('Built-in SDK') && text.includes('3.3 KB')))
+  assert.ok(initialTexts.some(text => text.includes('MCP SDK') && text.includes('6.5 KB')))
 
   const mcpSelect = initialNodes.find(n => n && typeof n === 'object' && n.type === 'select' && n.props?.['aria-label'] === 'Exposure for mcp__rea__open')
   mcpSelect.props.onChange({ target: { value: 'on-demand' } })
   const afterEditNodes = flattenNodes(harness.getTree())
   const afterEditTexts = afterEditNodes.filter(n => typeof n === 'string')
   assert.ok(afterEditTexts.some(text => text.startsWith('≈ ')))
-  assert.ok(afterEditTexts.some(text => text.includes('saved') && text.includes('%')))
+  assert.ok(afterEditTexts.includes('estimate'))
+  assert.ok(afterEditTexts.includes('smaller 5.9 KB (55%)'))
+  assert.ok(afterEditTexts.some(text => text.includes('Other prompt text') && text.includes('1000 B')))
+  assert.ok(afterEditTexts.some(text => text.includes('Built-in SDK') && text.includes('3.9 KB')))
+  assert.ok(afterEditTexts.some(text => text.includes('MCP SDK') && text.includes('0 B')))
 
   const tablist = afterEditNodes.find(n => n && typeof n === 'object' && n.props?.role === 'tablist')
   tablist.props.onKeyDown({ key: 'ArrowRight', preventDefault() {} })
@@ -425,8 +448,9 @@ test('CurateSection supports source grouping, batch tier edits, byte sorting, st
     stats: {
       ...SAMPLE_SNAPSHOT.stats,
       toolCount: manyTools.length,
-      sdkBytes: 10000, visibleSdkBytes: 10000, sdkOverheadBytes: 300,
-      promptBytes: 10048, promptVisibleBytes: 10048, nonSdkPromptBytes: 48, nonSdkPromptVisibleBytes: 48,
+      sdkBytes: 10000, steadySdkBytes: 10000, sdkOverheadBytes: 300, sdkSavedBytes: 0,
+      promptBytes: 10048, steadyPromptBytes: 10048, steadySavedBytes: 0,
+      nonSdkPromptBytes: 48, steadyNonSdkPromptBytes: 48,
     },
   }
   const { ctx, registrations, dictionaries } = createClientContext(async () => ({ ok: true, value: { ok: true, value: snap } }))
@@ -441,7 +465,7 @@ test('CurateSection supports source grouping, batch tier edits, byte sorting, st
   await new Promise(resolve => setTimeout(resolve, 20))
   const nodes = flattenNodes(harness.getTree())
 
-  // Disclosure warning hidden until something is disabled
+  // Disclosure warning hidden until something is not eager
   assert.equal(nodes.includes(en.disclosureNote), false)
   // Groups sorted by byte size descending: MCP · rea (7000) before Built-in tools (2500), Curate (fixed) last
   const groupLabels = nodes
@@ -467,13 +491,13 @@ test('CurateSection supports source grouping, batch tier edits, byte sorting, st
   const customNames = customOnly.filter(n => n && typeof n === 'object' && n.props?.className === 'curate-name').map(n => n.props.title)
   assert.deepEqual(customNames.sort(), ['mcp__rea__dump', 'mcp__rea__open'])
 
-  // Preset 'core-only' sets default on-demand and keeps read/bash eager without auto-saving
+  // Preset 'core-only' sets default on-demand (so the disclosure note shows) and keeps read/bash eager without auto-saving
   const presetSelect = customOnly.find(n => n && typeof n === 'object' && n.type === 'select' && n.props?.['aria-label'] === 'Quick presets')
   presetSelect.props.onChange({ target: { value: 'core-only' } })
   const afterPreset = flattenNodes(harness.getTree())
   const defaultSelect = afterPreset.find(n => n && typeof n === 'object' && n.type === 'select' && n.props?.['aria-label'] === 'Default policy')
   assert.equal(defaultSelect.props.value, 'on-demand')
-  assert.equal(afterPreset.includes(en.disclosureNote), false)
+  assert.ok(afterPreset.includes(en.disclosureNote))
 })
 
 test('CurateSection supports read-only section preview, empty section folding, single-layer editing, semantic append placement, and tool hints', async () => {
@@ -711,4 +735,253 @@ test('UX review regressions: 0B section edit, Escape preventDefault, drift Save 
   assert.ok(jumped.some(n => n && typeof n === 'object' && n.props?.id === 'curate-panel-prompt'))
   assert.ok(jumped.includes(en.invalidAppend))
   assert.equal(saveCalls, 0)
+})
+
+test('steady-state bar reports observed steady sizes, new stats fields, source session, note, and saved wording', async () => {
+  const harness = createReactHarness()
+  const plugin = loadClient(harness.React)
+  const observedSnapshot = {
+    ...SAMPLE_SNAPSHOT,
+    source: { sessionId: 'ptc-session-7' },
+    stats: {
+      ...SAMPLE_SNAPSHOT.stats,
+      toolCount: 1,
+      sdkBytes: 8000,
+      steadySdkBytes: 5000,
+      sdkOverheadBytes: 500,
+      sdkSavedBytes: 3000,
+      promptBytes: 10000,
+      steadyPromptBytes: 6000,
+      steadySavedBytes: 4000,
+      nonSdkPromptBytes: 2000,
+      steadyNonSdkPromptBytes: 1000,
+    },
+  }
+  const { ctx, registrations, dictionaries } = createClientContext(async () => ({
+    ok: true,
+    value: { ok: true, value: observedSnapshot },
+  }))
+  plugin.apply(ctx)
+  const section = registrations.find(entry => entry.options.name === 'settings.section')
+  const { rpc } = section.options.inject()
+  const en = dictionaries[0].copy.en
+  const zh = dictionaries[0].copy.zh
+  const t = key => { assert.ok(Object.hasOwn(en, key), 'missing EN: ' + key); assert.ok(Object.hasOwn(zh, key), 'missing ZH: ' + key); return en[key] }
+
+  harness.render(section.component, { t, rpc })
+  await new Promise(resolve => setTimeout(resolve, 20))
+  const texts = flattenNodes(harness.getTree()).filter(n => typeof n === 'string')
+  assert.ok(texts.includes('Steady-state prompt size'))
+  assert.ok(texts.includes(en.budgetNote))
+  assert.ok(en.budgetNote.includes('UTF-8 system-prompt bytes after a fresh assembly'))
+  assert.ok(en.budgetNote.includes('existing sessions keep earlier system messages until compaction'))
+  assert.ok(en.budgetNote.includes('bytes are not tokens or the whole conversation'))
+  assert.ok(texts.some(text => text.includes('Latest PTC source session') && text.includes('ptc-session-7')))
+  assert.ok(texts.includes('5.9 KB'))
+  assert.ok(texts.includes('of 9.8 KB raw'))
+  assert.ok(texts.includes('smaller 3.9 KB (40%)'))
+  assert.equal(texts.includes(en.budgetUnchanged), false)
+  assert.ok(texts.some(text => text.includes('Other prompt text') && text.includes('1000 B')))
+  assert.ok(texts.some(text => text.includes('Built-in SDK') && text.includes('4.9 KB')))
+  assert.ok(texts.some(text => text.includes('MCP SDK') && text.includes('0 B')))
+})
+
+test('EN/ZH copy and the disclosure note reflect enforced Disabled, on-demand callability, retirement, and deferred savings', async () => {
+  const harness = createReactHarness()
+  const plugin = loadClient(harness.React)
+  const { ctx, registrations, dictionaries } = createClientContext(async () => ({
+    ok: true,
+    value: { ok: true, value: SAMPLE_SNAPSHOT },
+  }))
+  plugin.apply(ctx)
+  const en = dictionaries[0].copy.en
+  const zh = dictionaries[0].copy.zh
+  assert.deepEqual(Object.keys(en).sort(), Object.keys(zh).sort())
+  assert.ok(en.promptNote.includes('retired'))
+  assert.equal(en.promptNote.includes('removed'), false)
+  assert.ok(en.saved.includes('new session') && en.saved.includes('after compaction'))
+  assert.ok(en.disclosureNote.includes('On-demand hides the declaration'))
+  assert.ok(en.disclosureNote.includes('Disabled is denied at execution for PTC program calls'))
+  assert.ok(en.disclosureNote.includes('DSH permissions remain the security boundary'))
+  const section = registrations.find(entry => entry.options.name === 'settings.section')
+  const { rpc } = section.options.inject()
+  const t = key => en[key]
+  harness.render(section.component, { t, rpc })
+  await new Promise(resolve => setTimeout(resolve, 20))
+  const before = flattenNodes(harness.getTree())
+  assert.equal(before.includes(en.disclosureNote), false)
+  const defaultSelect = before.find(n => n && typeof n === 'object' && n.type === 'select' && n.props?.['aria-label'] === 'Default policy')
+  defaultSelect.props.onChange({ target: { value: 'on-demand' } })
+  const after = flattenNodes(harness.getTree())
+  assert.ok(after.includes(en.disclosureNote))
+})
+
+test('a complete prompt section locks prompt policy, disables prompt controls, and keeps the observed steady size', async () => {
+  const harness = createReactHarness()
+  const plugin = loadClient(harness.React)
+  const completeSnap = {
+    ...SAMPLE_SNAPSHOT,
+    completeSection: 'deployment:persona-prefix',
+    promptLockedByComplete: true,
+    config: {
+      prompt: { hidden: ['harness:identity'], overrides: { 'tools:sdk': 'override ignored' }, append: [{ name: 'curate:rules', order: 9900, text: 'draft append ignored' }] },
+      capabilities: { defaultAvailability: 'eager', defaultDisclosure: 'full', items: {} },
+    },
+    sections: [
+      { name: 'deployment:persona-prefix', order: -2000, bytes: 1234, complete: true, hidden: false, overridden: false, appended: false, locked: true },
+      { name: 'harness:identity', order: -1000, bytes: 48, hidden: false, overridden: false, appended: false, locked: false },
+      { name: 'tools:sdk', order: 5000, bytes: 2048, hidden: false, overridden: false, appended: false, locked: true },
+    ],
+    stats: {
+      ...SAMPLE_SNAPSHOT.stats,
+      promptBytes: 3330,
+      steadyPromptBytes: 1234,
+      steadySavedBytes: 2096,
+      nonSdkPromptBytes: 1282,
+      steadyNonSdkPromptBytes: 1234,
+      sdkBytes: 2048,
+      steadySdkBytes: 0,
+      sdkSavedBytes: 2048,
+      sdkOverheadBytes: 0,
+      hiddenSectionCount: 0,
+      overriddenSectionCount: 0,
+      appendedCount: 0,
+    },
+  }
+  const { ctx, registrations, dictionaries } = createClientContext(async (operation, payload) => {
+    if (operation === 'section') return { ok: true, value: { ok: true, value: { name: payload.name, text: 'observed section text' } } }
+    return { ok: true, value: { ok: true, value: completeSnap } }
+  })
+  plugin.apply(ctx)
+  const section = registrations.find(entry => entry.options.name === 'settings.section')
+  const injected = section.options.inject()
+  const en = dictionaries[0].copy.en
+  const zh = dictionaries[0].copy.zh
+  const t = key => { assert.ok(Object.hasOwn(en, key), 'missing EN: ' + key); assert.ok(Object.hasOwn(zh, key), 'missing ZH: ' + key); return en[key] }
+
+  harness.render(section.component, { t, ...injected })
+  await new Promise(resolve => setTimeout(resolve, 20))
+  let nodes = flattenNodes(harness.getTree())
+  let texts = nodes.filter(n => typeof n === 'string')
+  assert.ok(texts.includes('1.2 KB'))
+  assert.ok(texts.includes('of 3.3 KB raw'))
+  assert.ok(texts.includes('smaller 2.0 KB (63%)'))
+
+  // Dirtying the capability draft must not turn the complete section's steady size into a prompt-policy estimate.
+  const defaultSelect = nodes.find(n => n && typeof n === 'object' && n.type === 'select' && n.props?.['aria-label'] === 'Default policy')
+  defaultSelect.props.onChange({ target: { value: 'on-demand' } })
+  nodes = flattenNodes(harness.getTree())
+  texts = nodes.filter(n => typeof n === 'string')
+  assert.equal(texts.some(text => text.startsWith('≈ ')), false)
+  assert.ok(texts.includes('1.2 KB'))
+  assert.ok(texts.includes('smaller 2.0 KB (63%)'))
+  assert.equal(injected.store.draft?.prompt.hidden.includes('harness:identity'), true)
+  assert.equal(injected.store.draft?.prompt.append?.[0]?.name, 'curate:rules')
+  assert.ok(nodes.some(n => n && typeof n === 'object' && n.props?.className === 'curate-savebar'))
+
+  const promptTab = nodes.find(n => n && typeof n === 'object' && n.props?.id === 'curate-tab-prompt')
+  promptTab.props.onClick()
+  const promptNodes = flattenNodes(harness.getTree())
+  const promptTexts = promptNodes.filter(n => typeof n === 'string')
+  assert.ok(promptTexts.includes(en.promptLockedBanner.replace('{name}', 'deployment:persona-prefix')))
+  assert.ok(promptTexts.some(text => text.includes('deployment:persona-prefix') && text.includes('waterfall') && text.includes('prompt policy is inactive')))
+  const button = label => promptNodes.find(n => n && typeof n === 'object' && n.type === 'button' && n.props?.['aria-label'] === label)
+  assert.equal(button('Hide harness:identity')?.props.disabled, true)
+  assert.equal(button('Edit text harness:identity')?.props.disabled, true)
+  assert.equal(button('Hide deployment:persona-prefix')?.props.disabled, true)
+  assert.equal(button('Edit text deployment:persona-prefix')?.props.disabled, true)
+  const addBtn = promptNodes.find(n => n && typeof n === 'object' && n.type === 'button' && n.children?.includes('Add section'))
+  assert.ok(addBtn)
+  assert.equal(addBtn.props.disabled, true)
+  assert.ok(promptTexts.includes(en.completeLocked))
+  assert.equal(promptTexts.some(text => text.includes(' · Hidden')), false)
+  assert.equal(promptTexts.some(text => text.includes(' · Overridden')), false)
+  assert.equal(promptTexts.some(text => text.includes('override ignored')), false)
+  assert.equal(promptTexts.some(text => text.includes('draft append ignored')), false)
+  assert.equal(promptNodes.some(n => n && typeof n === 'object' && n.props?.className === 'curate-append'), false)
+})
+
+test('capability tab warns when the official tools:sdk could not be parsed or rendered and reports the parse status', async () => {
+  for (const status of ['unknown-format', 'incomplete', 'render-failed']) {
+    const harness = createReactHarness()
+    const plugin = loadClient(harness.React)
+    const snap = {
+      ...SAMPLE_SNAPSHOT,
+      parseStatus: status,
+      stats: { ...SAMPLE_SNAPSHOT.stats, steadySdkBytes: SAMPLE_SNAPSHOT.stats.sdkBytes, sdkSavedBytes: 0, steadySavedBytes: 0 },
+    }
+    const { ctx, registrations, dictionaries } = createClientContext(async () => ({ ok: true, value: { ok: true, value: snap } }))
+    plugin.apply(ctx)
+    const section = registrations.find(entry => entry.options.name === 'settings.section')
+    const { rpc } = section.options.inject()
+    const en = dictionaries[0].copy.en
+    const t = key => en[key]
+    harness.render(section.component, { t, rpc })
+    await new Promise(resolve => setTimeout(resolve, 20))
+    const nodes = flattenNodes(harness.getTree())
+    const texts = nodes.filter(n => typeof n === 'string')
+    assert.ok(texts.some(text => text.includes('tools:sdk') && text.includes('left unchanged')), 'parse warning for ' + status)
+    assert.ok(texts.some(text => text.includes('(' + status + ')')), 'parse status shown for ' + status)
+    assert.ok(nodes.some(n => n && typeof n === 'object' && n.props?.role === 'alert' && flattenNodes(n).some(x => typeof x === 'string' && x.includes('left unchanged'))))
+  }
+  const harness = createReactHarness()
+  const plugin = loadClient(harness.React)
+  const { ctx, registrations, dictionaries } = createClientContext(async () => ({ ok: true, value: { ok: true, value: SAMPLE_SNAPSHOT } }))
+  plugin.apply(ctx)
+  const section = registrations.find(entry => entry.options.name === 'settings.section')
+  const { rpc } = section.options.inject()
+  const en = dictionaries[0].copy.en
+  harness.render(section.component, { t: key => en[key], rpc })
+  await new Promise(resolve => setTimeout(resolve, 20))
+  const texts = flattenNodes(harness.getTree()).filter(n => typeof n === 'string')
+  assert.equal(texts.some(text => text.includes('left unchanged')), false)
+})
+
+test('capability tab warns that Disabled is not enforced on a disclosure-only host', async () => {
+  const harness = createReactHarness()
+  const plugin = loadClient(harness.React)
+  const disclosureOnly = { ...SAMPLE_SNAPSHOT, enforcement: 'disclosure-only' }
+  const { ctx, registrations, dictionaries } = createClientContext(async () => ({ ok: true, value: { ok: true, value: disclosureOnly } }))
+  plugin.apply(ctx)
+  const section = registrations.find(entry => entry.options.name === 'settings.section')
+  const { rpc } = section.options.inject()
+  const en = dictionaries[0].copy.en
+  const t = key => en[key]
+  harness.render(section.component, { t, rpc })
+  await new Promise(resolve => setTimeout(resolve, 20))
+  const nodes = flattenNodes(harness.getTree())
+  const texts = nodes.filter(n => typeof n === 'string')
+  assert.ok(texts.includes(en.enforcementWarning))
+  assert.ok(texts.some(text => text.includes('Disabled is not enforced on this host')))
+  assert.equal(texts.includes(en.disclosureNote), false)
+
+  const guardedHarness = createReactHarness()
+  const guardedPlugin = loadClient(guardedHarness.React)
+  const guarded = createClientContext(async () => ({ ok: true, value: { ok: true, value: SAMPLE_SNAPSHOT } }))
+  guardedPlugin.apply(guarded.ctx)
+  const guardedSection = guarded.registrations.find(entry => entry.options.name === 'settings.section')
+  guardedHarness.render(guardedSection.component, { t, rpc: guardedSection.options.inject().rpc })
+  await new Promise(resolve => setTimeout(resolve, 20))
+  const guardedTexts = flattenNodes(guardedHarness.getTree()).filter(n => typeof n === 'string')
+  assert.equal(guardedTexts.some(text => text.includes('Disabled is not enforced on this host')), false)
+})
+
+test('page warns when the prompt transform failed and the upstream prompt was left unchanged', async () => {
+  const harness = createReactHarness()
+  const plugin = loadClient(harness.React)
+  const failed = { ...SAMPLE_SNAPSHOT, promptPolicyError: 'section transform exploded' }
+  const { ctx, registrations, dictionaries } = createClientContext(async () => ({ ok: true, value: { ok: true, value: failed } }))
+  plugin.apply(ctx)
+  const section = registrations.find(entry => entry.options.name === 'settings.section')
+  const { rpc } = section.options.inject()
+  const en = dictionaries[0].copy.en
+  const t = key => en[key]
+  harness.render(section.component, { t, rpc })
+  await new Promise(resolve => setTimeout(resolve, 20))
+  let texts = flattenNodes(harness.getTree()).filter(n => typeof n === 'string')
+  assert.ok(texts.some(text => text.includes(en.promptPolicyErrorWarning) && text.includes('section transform exploded')))
+  assert.ok(texts.some(text => text.includes('upstream prompt was left unchanged')))
+  flattenNodes(harness.getTree()).find(n => n && typeof n === 'object' && n.props?.id === 'curate-tab-prompt').props.onClick()
+  texts = flattenNodes(harness.getTree()).filter(n => typeof n === 'string')
+  assert.ok(texts.some(text => text.includes(en.promptPolicyErrorWarning) && text.includes('section transform exploded')))
 })
