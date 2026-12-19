@@ -60,6 +60,7 @@ window.__ModuleLoader__.load({
       tabPrompt: 'Prompt sections',
       tierFull: 'Visible (full)',
       tierSummary: 'Summary only',
+      tierName: 'Name only',
       tierOnDemand: 'On demand',
       tierDisabled: 'Disabled',
       tierFollowDefault: 'Follow default',
@@ -74,7 +75,7 @@ window.__ModuleLoader__.load({
       sortName: 'Name (A–Z)',
       filterAll: 'All',
       filterCustom: 'Custom',
-      filterEager: 'Visible',
+      filterEager: 'Eager',
       filterOnDemand: 'On demand',
       filterDisabled: 'Disabled',
       groupBuiltin: 'Built-in tools',
@@ -98,6 +99,7 @@ window.__ModuleLoader__.load({
       placeEnd: 'End of prompt (9900)',
       placeCustom: 'Custom order',
       toolsOnDemandHint: 'Tools on demand',
+      toolsNameOnlyHint: 'Tools available by name only',
       toolsDisabledHint: 'Tools disabled',
       advancedNotes: 'Notes & limits',
       custom: 'Custom',
@@ -141,7 +143,7 @@ window.__ModuleLoader__.load({
       unsaved: 'Unsaved changes',
       saved: 'Saved. Policy applies to the next assembly; savings appear in a new session or after compaction.',
       saveFailed: 'Could not save configuration.',
-      disclosureNote: 'On-demand hides the declaration but a program that knows the name may still call it; Disabled is denied at execution for PTC program calls; DSH permissions remain the security boundary.',
+      disclosureNote: 'Name only lists the binding name and removes its declaration; call curate_describe first. Summary only keeps the declaration with a one-line description. On-demand hides the declaration but a program that knows the name may still call it; Disabled is denied at execution for PTC program calls; DSH permissions remain the security boundary.',
       enforcementWarning: 'This host has no PTC execution guard: Disabled is not enforced on this host, so disabled capabilities remain callable by name.',
       parseWarning: 'The official tools:sdk was left unchanged: its format was not fully understood or could not be rendered ({status}). Capability disclosure edits do not apply to it.',
       promptLockedBanner: 'The complete section "{name}" replaces the assembled prompt after the waterfall, so prompt policy is inactive.',
@@ -150,6 +152,7 @@ window.__ModuleLoader__.load({
       completeLocked: 'Complete · locked',
       sdkWarning: 'Hiding tools:sdk removes every program binding from the next request, including Curate bridge tools.',
       statHidden: 'hidden',
+      statNameOnly: 'name only',
       overrideFor: 'Section text for',
       notObserved: 'Not observed',
       errConflict: 'Another writer changed the curation policy. Select Refresh snapshot and apply the edit again.',
@@ -188,6 +191,7 @@ window.__ModuleLoader__.load({
       tabPrompt: '提示词段落',
       tierFull: '完整可见',
       tierSummary: '仅摘要',
+      tierName: '仅名称',
       tierOnDemand: '按需检索',
       tierDisabled: '隐藏禁用',
       tierFollowDefault: '跟随默认',
@@ -202,7 +206,7 @@ window.__ModuleLoader__.load({
       sortName: '按名称',
       filterAll: '全部',
       filterCustom: '已自定义',
-      filterEager: '常驻可见',
+      filterEager: '常驻',
       filterOnDemand: '按需',
       filterDisabled: '已禁用',
       groupBuiltin: '内置工具',
@@ -226,6 +230,7 @@ window.__ModuleLoader__.load({
       placeEnd: '系统提示词末尾 (9900)',
       placeCustom: '自定义顺序',
       toolsOnDemandHint: '对应工具已按需',
+      toolsNameOnlyHint: '对应工具仅按名称可见',
       toolsDisabledHint: '对应工具已禁用',
       advancedNotes: '限制说明',
       custom: '自定义',
@@ -269,7 +274,7 @@ window.__ModuleLoader__.load({
       unsaved: '有未保存的改动',
       saved: '已保存。策略会在下一次装配生效；节省量需在新会话或压缩后才会出现。',
       saveFailed: '保存配置失败。',
-      disclosureNote: '按需会隐藏声明，但知道名字的程序仍可能调用它；禁用会在 PTC 程序调用执行时被拒绝；DSH 权限仍是安全边界。',
+      disclosureNote: '仅名称只列出绑定名称并移除声明；使用前请先调用 curate_describe。仅摘要保留声明，但只保留一行描述。按需会隐藏声明，但知道名字的程序仍可能调用它；禁用会在 PTC 程序调用执行时被拒绝；DSH 权限仍是安全边界。',
       enforcementWarning: '当前宿主没有 PTC 执行守卫：“禁用”在此宿主上不会被执行，已禁用的能力仍可按名称调用。',
       parseWarning: '官方 tools:sdk 保持原样：其格式未被完全理解或无法渲染（{status}）。能力披露修改不会应用到它上面。',
       promptLockedBanner: 'complete 段落“{name}”会在瀑布流之后替换整个已装配提示词，因此提示词策略不生效。',
@@ -278,6 +283,7 @@ window.__ModuleLoader__.load({
       completeLocked: 'complete · 已锁定',
       sdkWarning: '关闭 tools:sdk 会让下一次请求失去全部程序绑定，包括 Curate 的桥工具。',
       statHidden: '个已隐藏',
+      statNameOnly: '仅名称',
       overrideFor: '段落文本：',
       notObserved: '未观测',
       errConflict: '配置已被其他写入方修改，请点击“刷新快照”后重新编辑。',
@@ -288,8 +294,8 @@ window.__ModuleLoader__.load({
 
     const EMPTY = { prompt: { hidden: [], overrides: {}, append: [] }, capabilities: { defaultAvailability: 'eager', defaultDisclosure: 'full', items: {} } }
     const clone = value => JSON.parse(JSON.stringify(value))
-    const TIERS = ['eager:full', 'eager:summary', 'on-demand', 'disabled']
-    const TIER_LABEL = { 'eager:full': 'tierFull', 'eager:summary': 'tierSummary', 'on-demand': 'tierOnDemand', disabled: 'tierDisabled' }
+    const TIERS = ['eager:full', 'eager:summary', 'eager:name', 'on-demand', 'disabled']
+    const TIER_LABEL = { 'eager:full': 'tierFull', 'eager:summary': 'tierSummary', 'eager:name': 'tierName', 'on-demand': 'tierOnDemand', disabled: 'tierDisabled' }
     const PREVIEW_CHAR_LIMIT = 8000
     const PLACEMENT_PRESETS = [
       { id: 'start', order: 100, labelKey: 'placeStart' },
@@ -313,22 +319,29 @@ window.__ModuleLoader__.load({
         matched = snapshotTools.filter(tool => !tool.locked && tool.name === target)
       }
       if (matched.length === 0) return null
-      const availabilities = matched.map(tool => effectiveTool(tool.name, tool).availability)
-      if (availabilities.every(a => a === 'disabled')) return t('toolsDisabledHint')
-      if (availabilities.every(a => a !== 'eager')) return t('toolsOnDemandHint')
+      const tiers = matched.map(tool => {
+        const exposure = effectiveTool(tool.name, tool)
+        return toTier(exposure.availability, exposure.disclosure)
+      })
+      if (tiers.every(tier => tier === 'disabled')) return t('toolsDisabledHint')
+      if (tiers.every(tier => tier === 'eager:name')) return t('toolsNameOnlyHint')
+      if (tiers.every(tier => tier === 'on-demand' || tier === 'disabled')) return t('toolsOnDemandHint')
       return null
     }
 
     function toTier(availability, disclosure) {
       if (availability === 'disabled') return 'disabled'
       if (availability === 'on-demand') return 'on-demand'
-      return disclosure === 'summary' ? 'eager:summary' : 'eager:full'
+      if (disclosure === 'summary') return 'eager:summary'
+      if (disclosure === 'name') return 'eager:name'
+      return 'eager:full'
     }
 
     function fromTier(tier) {
       if (tier === 'disabled') return { availability: 'disabled', disclosure: 'full' }
       if (tier === 'on-demand') return { availability: 'on-demand', disclosure: 'full' }
       if (tier === 'eager:summary') return { availability: 'eager', disclosure: 'summary' }
+      if (tier === 'eager:name') return { availability: 'eager', disclosure: 'name' }
       return { availability: 'eager', disclosure: 'full' }
     }
 
@@ -382,6 +395,14 @@ window.__ModuleLoader__.load({
       return 'builtin'
     }
 
+    function visibleBytes(tool, exposure) {
+      const tier = toTier(exposure.availability, exposure.disclosure)
+      if (tier === 'eager:full') return tool?.fullBytes ?? tool?.bytes ?? 0
+      if (tier === 'eager:summary') return tool?.summaryBytes ?? tool?.fullBytes ?? tool?.bytes ?? 0
+      if (tier === 'eager:name') return tool?.nameBytes ?? 0
+      return 0
+    }
+
     function estimateBudget(snapshot, draft, effectiveTool, estimated) {
       const stats = snapshot?.stats ?? {}
       const sections = snapshot?.sections ?? []
@@ -405,22 +426,23 @@ window.__ModuleLoader__.load({
         ? stats.steadyNonSdkPromptBytes
         : Math.max(0, observedSteady - observedSdk)
 
-      let keptCount = 0
+      let typedCount = 0
       let hiddenTools = 0
       let summarizedTools = 0
+      let nameOnlyTools = 0
       let builtinWeights = 0
       let mcpWeights = 0
       for (const tool of tools) {
         const eff = effectiveTool(tool.name, tool)
-        if (eff.availability !== 'eager') {
+        const tier = toTier(eff.availability, eff.disclosure)
+        if (tier === 'on-demand' || tier === 'disabled') {
           if (!tool.locked) hiddenTools += 1
           continue
         }
-        if (!tool.locked && eff.disclosure === 'summary') summarizedTools += 1
-        keptCount += 1
-        const entryBytes = eff.disclosure === 'summary'
-          ? (tool.summaryBytes ?? tool.bytes ?? 0)
-          : (tool.fullBytes ?? tool.bytes ?? 0)
+        if (!tool.locked && tier === 'eager:summary') summarizedTools += 1
+        if (!tool.locked && tier === 'eager:name') nameOnlyTools += 1
+        if (tier === 'eager:full' || tier === 'eager:summary') typedCount += 1
+        const entryBytes = visibleBytes(tool, eff)
         if (inferGroupKind(tool) === 'mcp') mcpWeights += entryBytes
         else builtinWeights += entryBytes
       }
@@ -447,7 +469,10 @@ window.__ModuleLoader__.load({
         } else if (parseStatus === 'ok') {
           const overhead = Number.isFinite(stats.sdkOverheadBytes) ? stats.sdkOverheadBytes : 0
           const entryEstimate = builtinWeights + mcpWeights
-          const nextEstimate = overhead + entryEstimate + (keptCount > 0 ? keptCount * 2 : 0)
+          const nameOnlyOverhead = Number.isFinite(stats.nameOnlyOverheadBytes) ? stats.nameOnlyOverheadBytes : 0
+          const typedNewlines = typedCount > 0 ? typedCount * 2 + 2 : 0
+          const nameOnlyHeader = nameOnlyTools > 0 ? nameOnlyOverhead : 0
+          const nextEstimate = overhead + entryEstimate + typedNewlines + nameOnlyHeader
           steadySdkBytes = Math.min(rawSdk, Math.max(0, nextEstimate))
         } else {
           steadySdkBytes = rawSdk
@@ -489,6 +514,7 @@ window.__ModuleLoader__.load({
         mcpSdkBytes,
         hiddenTools,
         summarizedTools,
+        nameOnlyTools,
         toolCount: tools.length,
       }
     }
@@ -727,7 +753,8 @@ window.__ModuleLoader__.load({
             h('span', { className: 'curate-dot curate-seg-mcp' }),
             t('budgetMcpSdk') + ' ' + formatBytes(budget.mcpSdkBytes)),
           h('span', { className: 'curate-legend-item', style: { marginLeft: 'auto' } },
-            budget.toolCount + ' ' + t('budgetToolsSummary') + ' · ' + budget.hiddenTools + ' ' + t('statHidden'))))
+            budget.toolCount + ' ' + t('budgetToolsSummary') + ' · ' + budget.hiddenTools + ' ' + t('statHidden')
+            + (budget.nameOnlyTools > 0 ? ' · ' + budget.nameOnlyTools + ' ' + t('statNameOnly') : ''))))
     }
 
     const PAGE_STYLE = styles()
@@ -1193,7 +1220,7 @@ window.__ModuleLoader__.load({
         const eff = effectiveTool(name, row)
         const tier = toTier(eff.availability, eff.disclosure)
         const fullB = row?.fullBytes ?? row?.bytes ?? 0
-        const visB = eff.availability !== 'eager' ? 0 : (eff.disclosure === 'summary' ? (row?.summaryBytes ?? fullB) : fullB)
+        const visB = visibleBytes(row, eff)
         bucket.items.push({ name, row, group, eff, tier, fullBytes: fullB })
         bucket.rawBytes += fullB
         bucket.visibleBytes += visB
@@ -1218,9 +1245,12 @@ window.__ModuleLoader__.load({
         })
       }
       const filteredEditableNames = visibleTools.filter(name => toolByName.get(name)?.locked !== true)
-      const hasNonEagerCapability = draft !== null && (
-        draft.capabilities.defaultAvailability !== 'eager'
-        || Object.values(draft.capabilities.items).some(item => item.availability !== 'eager')
+      const hasNonFullExposure = draft !== null && (
+        defaultTier !== 'eager:full'
+        || tools.some(name => {
+          const eff = effectiveTool(name, toolByName.get(name))
+          return toTier(eff.availability, eff.disclosure) !== 'eager:full'
+        })
       )
       function isGroupExpanded(group) {
         if (Object.hasOwn(expandedGroups, group.id)) return expandedGroups[group.id]
@@ -1418,7 +1448,7 @@ window.__ModuleLoader__.load({
                 'aria-pressed': statusFilter === id ? 'true' : 'false',
                 onClick: () => setStatusFilter(id),
               }, label)))),
-          hasNonEagerCapability ? h('div', { className: 'curate-banner' }, t('disclosureNote')) : null,
+          hasNonFullExposure ? h('div', { className: 'curate-banner' }, t('disclosureNote')) : null,
           (needle.length > 0 || statusFilter !== 'all') && filteredEditableNames.length > 0
             ? h('div', { className: 'curate-batch-bar' },
                 h('span', null, t('filteredBatchPrefix') + ' ' + filteredEditableNames.length),

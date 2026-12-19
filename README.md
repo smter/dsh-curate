@@ -3,7 +3,7 @@
 Curate what the official PTC environment shows to the model.
 
 - **Prompt sections**: inspect, hide, rewrite, or append sections inside the official `system-prompt/assemble` waterfall.
-- **Capability disclosure**: keep a small SDK visible and let the model discover the rest through `curate_search` and `curate_describe`.
+- **Capability disclosure**: keep a small SDK visible, expose selected eager tools by name only, and let the model discover declarations through `curate_search` and `curate_describe`.
 
 ## Configuration
 
@@ -26,19 +26,25 @@ The settings page (**Settings → Curate**, or **设置 → 上下文精简** in
       defaultDisclosure: full
       items:
         web_search: { availability: on-demand }
-        read_image: { availability: eager }
+        read_image: { availability: eager, disclosure: name }
         cua: { availability: disabled }
 ```
 
 Availability:
 
-- `eager`: declared in the SDK.
+- `eager`: present in the SDK.
 - `on-demand`: removed from the SDK, discoverable through `curate_search`, and still callable by name from a program that already knows it.
 - `disabled`: removed from the SDK and search; PTC program calls to it are denied by Curate's `ctx.tools.guard` registration. DSH permissions remain the security boundary.
 
-`defaultDisclosure: summary` keeps an eager binding's declaration but truncates its JSDoc to one line of at most 96 characters. Per-item `disclosure` overrides it; short one-line descriptions have nothing left to trim.
+Disclosure applies to eager capabilities:
 
-In the settings UI, `availability` and `disclosure` are combined into four single-axis tiers: **Visible (full)** (`eager` + `full`), **Summary only** (`eager` + `summary`), **On demand** (`on-demand`), and **Disabled** (`disabled`).
+- `full`: show the complete binding declaration.
+- `summary`: keep the declaration and truncate its JSDoc to one line of at most 96 characters. Short one-line descriptions have nothing left to trim.
+- `name`: omit the binding from both TypeScript maps and list only its name in a plain block after the SDK code fence. The model calls `curate_describe` for the declaration before using the binding. One fixed header is shared by every name.
+
+`defaultDisclosure` sets the default and per-item `disclosure` overrides it. On-demand and disabled capabilities ignore disclosure.
+
+In the settings UI, `availability` and `disclosure` are combined into five single-axis tiers: **Visible (full)** (`eager` + `full`), **Summary only** (`eager` + `summary`), **Name only** (`eager` + `name`), **On demand** (`on-demand`), and **Disabled** (`disabled`).
 
 ## Scope and observation
 
@@ -58,12 +64,12 @@ While editing, the page shows an estimate based on the last observed text. A `co
 
 **Settings → Curate** reads the latest PTC observation and combines the steady-state bar with segmented **Capabilities** and **Prompt sections** tabs:
 
-- **Capabilities tab**: collapsible source groups (**Built-in tools**, per-server **MCP · `<server>`**, and **Curate (fixed)** bridge tools) with 4-tier controls, group-level and filtered batch edits, sorting by byte size (default) or name, filters (**All**, **Custom**, **Visible**, **On demand**, **Disabled**), quick presets, and a contextual disclosure/authorization notice whenever a tool is not eager. A guard-mode warning appears if the Host does not expose `ctx.tools.guard`.
+- **Capabilities tab**: collapsible source groups (**Built-in tools**, per-server **MCP · `<server>`**, and **Curate (fixed)** bridge tools) with 5-tier controls, group-level and filtered batch edits, sorting by byte size (default) or name, filters (**All**, **Custom**, **Eager**, **On demand**, **Disabled**), quick presets, and a contextual disclosure/authorization notice whenever a tool is not fully visible. A guard-mode warning appears if the Host does not expose `ctx.tools.guard`.
 - **Prompt sections tab**: read-only expandable previews for observed sections (including `tools:sdk` and retired sections), single-layer inline override editing, collapsible `0 B` sections, an `order`-sorted timeline for official and appended sections with semantic placement presets, and passive tool-status hints on `mcp:*` and `tool:*` sections. A persistent banner disables prompt editing while a `complete` section is active.
 - **Draft safety**: in-memory draft preservation across Settings navigation and modal reopens, drift detection when the saved profile changes, inline confirmations instead of browser dialogs, and post-save confirmation while the plugin restarts.
 - **Failure visibility**: an SDK shape the parser cannot fully account for is left unchanged and reported with its parse status; other prompt policy still applies.
 
-`curate_snapshot` and `curate_prompt` report the calling Agent's observation. `curate_search` lists names, availability and short descriptions; `curate_describe` returns declarations and call forms. Changes stay local until **Save**, which writes the profile patch and restarts the plugin; the next request observes the new policy.
+`curate_snapshot` and `curate_prompt` report the calling Agent's observation. `curate_search` lists names, availability, tier and short descriptions; `curate_describe` returns full declarations and call forms for any discoverable capability, including name-only ones. Changes stay local until **Save**, which writes the profile patch and restarts the plugin; the next request observes the new policy.
 
 ## Saving
 
@@ -71,7 +77,7 @@ While editing, the page shows an estimate based on the last observed text. A `co
 
 ## Limits
 
-On-demand is disclosure, not authorization: the retained PTC runtime still binds on-demand tools, so a program that knows a name can call it. `disabled` denies PTC program calls through the guard; it is not a security boundary, and bridge tools are exempt from policy. Native presets are not rewritten.
+On-demand and name-only are disclosure, not authorization: the retained PTC runtime still binds those tools, so a program that knows a name can call it. A name-only binding's declaration is still available through `curate_describe`. `disabled` denies PTC program calls through the guard; it is not a security boundary, and bridge tools are exempt from policy. Native presets are not rewritten.
 
 Earlier system messages stay in an existing session until compaction, so a hidden declaration, retirement notice or already-learned tool name can remain in history. The steady-state number does not claim those bytes back.
 

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import vm from 'node:vm'
+import { exposureOf, normalizePolicy } from '../lib/policy.js'
 
 function createReactHarness() {
   let states = []
@@ -984,4 +985,303 @@ test('page warns when the prompt transform failed and the upstream prompt was le
   flattenNodes(harness.getTree()).find(n => n && typeof n === 'object' && n.props?.id === 'curate-tab-prompt').props.onClick()
   texts = flattenNodes(harness.getTree()).filter(n => typeof n === 'string')
   assert.ok(texts.some(text => text.includes(en.promptPolicyErrorWarning) && text.includes('section transform exploded')))
+})
+
+test('client exposes the fifth name-only tier in tool and default selects and round-trips its policy values', async () => {
+  const harness = createReactHarness()
+  const plugin = loadClient(harness.React)
+  let activeSnapshot = {
+    ...SAMPLE_SNAPSHOT,
+    configHash: 'hash-name',
+    config: {
+      prompt: { hidden: [], overrides: {}, append: [] },
+      capabilities: {
+        defaultAvailability: 'eager',
+        defaultDisclosure: 'full',
+        items: { web_search: { availability: 'eager', disclosure: 'name' } },
+      },
+    },
+    tools: [{ ...SAMPLE_SNAPSHOT.tools[0], tier: 'eager:name', nameBytes: 13 }],
+    stats: { ...SAMPLE_SNAPSHOT.stats, nameOnlyToolCount: 1, nameOnlyOverheadBytes: 79 },
+  }
+  let savedConfig
+  const { ctx, registrations, dictionaries } = createClientContext(async (operation, payload) => {
+    if (operation === 'snapshot') return { ok: true, value: { ok: true, value: activeSnapshot } }
+    if (operation === 'save') {
+      savedConfig = payload.config
+      activeSnapshot = { ...activeSnapshot, config: payload.config, configHash: 'hash-saved' }
+      return { ok: true, value: { ok: true, value: { config: payload.config, configHash: 'hash-saved' } } }
+    }
+    return { ok: true, value: { ok: true, value: {} } }
+  })
+  plugin.apply(ctx)
+  const section = registrations.find(entry => entry.options.name === 'settings.section')
+  const injected = section.options.inject()
+  const en = dictionaries[0].copy.en
+  const zh = dictionaries[0].copy.zh
+  const t = key => {
+    assert.ok(Object.hasOwn(en, key), 'missing EN: ' + key)
+    assert.ok(Object.hasOwn(zh, key), 'missing ZH: ' + key)
+    return en[key]
+  }
+  assert.equal(en.tierName, 'Name only')
+  assert.equal(zh.tierName, '仅名称')
+  assert.equal(en.filterEager, 'Eager')
+  assert.equal(zh.filterEager, '常驻')
+  assert.equal(en.statNameOnly, 'name only')
+  assert.equal(zh.statNameOnly, '仅名称')
+  const plain = value => JSON.parse(JSON.stringify(value))
+  harness.render(section.component, { t, ...injected })
+  await new Promise(resolve => setTimeout(resolve, 20))
+  const selectFor = label => flattenNodes(harness.getTree()).find(n => n && typeof n === 'object' && n.type === 'select' && n.props?.['aria-label'] === label)
+  const defaultSelect = selectFor(en.defaultTier)
+  assert.equal(defaultSelect.props.value, 'eager:full')
+  const optionNodes = flattenNodes(defaultSelect).filter(n => n && typeof n === 'object' && n.type === 'option')
+  assert.deepEqual(optionNodes.map(option => option.props.value), ['eager:full', 'eager:summary', 'eager:name', 'on-demand', 'disabled'])
+  assert.deepEqual(optionNodes.map(option => option.children.join('')), [en.tierFull, en.tierSummary, en.tierName, en.tierOnDemand, en.tierDisabled])
+  const nodes = flattenNodes(harness.getTree())
+  const pills = nodes.filter(n => n && typeof n === 'object' && n.props?.className === 'curate-pill')
+  assert.equal(pills.length, 5)
+  const pillTexts = pills.map(pill => flattenNodes(pill).filter(x => typeof x === 'string').join(''))
+  assert.ok(pillTexts.some(text => text.startsWith(en.filterEager + ' (')))
+  assert.equal(pillTexts.some(text => text.startsWith('Name only')), false)
+  const toolLabel = en.toolTierLabel + ' web_search'
+  let toolSelect = selectFor(toolLabel)
+  assert.equal(toolSelect.props.value, 'eager:name')
+  toolSelect.props.onChange({ target: { value: 'eager:full' } })
+  assert.deepEqual(plain(injected.store.draft.capabilities.items), {})
+  toolSelect = selectFor(toolLabel)
+  assert.equal(toolSelect.props.value, 'eager:full')
+  toolSelect.props.onChange({ target: { value: 'eager:name' } })
+  assert.equal(selectFor(toolLabel).props.value, 'eager:name')
+  selectFor(en.defaultTier).props.onChange({ target: { value: 'eager:name' } })
+  assert.deepEqual(plain(injected.store.draft.capabilities), { defaultAvailability: 'eager', defaultDisclosure: 'name', items: {} })
+  assert.equal(selectFor(en.defaultTier).props.value, 'eager:name')
+  assert.equal(selectFor(toolLabel).props.value, 'eager:name')
+  const saveButton = flattenNodes(harness.getTree()).find(n => n && typeof n === 'object' && n.type === 'button' && n.children?.includes('Save'))
+  assert.ok(saveButton)
+  saveButton.props.onClick()
+  await new Promise(resolve => setTimeout(resolve, 20))
+  assert.ok(savedConfig)
+  assert.deepEqual(plain(savedConfig.capabilities), { defaultAvailability: 'eager', defaultDisclosure: 'name', items: {} })
+  assert.deepEqual(plain(savedConfig.prompt), { hidden: [], overrides: {}, append: [] })
+})
+
+test('draft budget adds nameBytes and one shared header with exact typed newlines and legend count', async () => {
+  const harness = createReactHarness()
+  const plugin = loadClient(harness.React)
+  const budgetSnapshot = {
+    ...SAMPLE_SNAPSHOT,
+    configHash: 'hash-budget',
+    config: {
+      prompt: { hidden: [], overrides: {}, append: [] },
+      capabilities: { defaultAvailability: 'eager', defaultDisclosure: 'full', items: {} },
+    },
+    sections: [
+      { name: 'tools:sdk', order: 5000, bytes: 1000, hidden: false, overridden: false, appended: false, locked: true },
+    ],
+    tools: [
+      { name: 'alpha', description: 'Alpha tool', availability: 'eager', disclosure: 'full', tier: 'eager:full', bytes: 35, fullBytes: 40, summaryBytes: 30, nameBytes: 7, group: { id: 'builtin', kind: 'builtin', server: null, shortName: 'alpha' }, locked: false },
+      { name: 'mcp__srv__beta', description: 'Beta tool', availability: 'eager', disclosure: 'full', tier: 'eager:full', bytes: 45, fullBytes: 50, summaryBytes: 35, nameBytes: 8, group: { id: 'mcp:srv', kind: 'mcp', server: 'srv', shortName: 'beta' }, locked: false },
+    ],
+    stats: {
+      ...SAMPLE_SNAPSHOT.stats,
+      toolCount: 2, hiddenToolCount: 0, summarizedToolCount: 0, nameOnlyToolCount: 0,
+      sdkBytes: 1000, steadySdkBytes: 1000, sdkOverheadBytes: 100, sdkSavedBytes: 0,
+      promptBytes: 1000, steadyPromptBytes: 1000, steadySavedBytes: 0,
+      nonSdkPromptBytes: 0, steadyNonSdkPromptBytes: 0,
+      hiddenSectionCount: 0, overriddenSectionCount: 0, appendedCount: 0,
+      nameOnlyOverheadBytes: 79,
+    },
+  }
+  const { ctx, registrations, dictionaries } = createClientContext(async () => ({ ok: true, value: { ok: true, value: budgetSnapshot } }))
+  plugin.apply(ctx)
+  const section = registrations.find(entry => entry.options.name === 'settings.section')
+  const injected = section.options.inject()
+  const en = dictionaries[0].copy.en
+  const zh = dictionaries[0].copy.zh
+  const t = key => {
+    assert.ok(Object.hasOwn(en, key), 'missing EN: ' + key)
+    assert.ok(Object.hasOwn(zh, key), 'missing ZH: ' + key)
+    return en[key]
+  }
+  harness.render(section.component, { t, ...injected })
+  await new Promise(resolve => setTimeout(resolve, 20))
+  const selectFor = label => flattenNodes(harness.getTree()).find(n => n && typeof n === 'object' && n.type === 'select' && n.props?.['aria-label'] === label)
+  const plain = value => JSON.parse(JSON.stringify(value))
+  const texts = () => flattenNodes(harness.getTree()).filter(n => typeof n === 'string')
+  const metas = () => flattenNodes(harness.getTree())
+    .filter(n => n && typeof n === 'object' && n.props?.className === 'curate-group-meta')
+    .map(n => flattenNodes(n).filter(x => typeof x === 'string').join(''))
+  assert.ok(texts().includes('2 tools · 0 hidden'))
+  let betaSelect = selectFor(en.toolTierLabel + ' mcp__srv__beta')
+  assert.equal(betaSelect.props.value, 'eager:full')
+  betaSelect.props.onChange({ target: { value: 'eager:name' } })
+  assert.deepEqual(plain(injected.store.draft.capabilities.items), { mcp__srv__beta: { availability: 'eager', disclosure: 'name' } })
+  let currentTexts = texts()
+  assert.ok(currentTexts.includes('≈ 231 B'))
+  assert.ok(currentTexts.includes('smaller 769 B (77%)'))
+  assert.ok(currentTexts.includes('Built-in SDK 193 B'))
+  assert.ok(currentTexts.includes('MCP SDK 38 B'))
+  assert.ok(currentTexts.includes('2 tools · 0 hidden · 1 name only'))
+  let currentMetas = metas()
+  assert.ok(currentMetas.includes('1 · 40 B'))
+  assert.ok(currentMetas.some(meta => meta.startsWith('1 · 8 B / 50 B')))
+
+  selectFor(en.defaultTier).props.onChange({ target: { value: 'eager:name' } })
+  assert.deepEqual(plain(injected.store.draft.capabilities), { defaultAvailability: 'eager', defaultDisclosure: 'name', items: {} })
+  assert.equal(selectFor(en.defaultTier).props.value, 'eager:name')
+  assert.equal(selectFor(en.toolTierLabel + ' mcp__srv__beta').props.value, 'eager:name')
+  currentTexts = texts()
+  assert.ok(currentTexts.includes('≈ 194 B'))
+  assert.ok(currentTexts.includes('smaller 806 B (81%)'))
+  assert.ok(currentTexts.includes('Built-in SDK 91 B'))
+  assert.ok(currentTexts.includes('MCP SDK 103 B'))
+  assert.ok(currentTexts.includes('2 tools · 0 hidden · 2 name only'))
+  currentMetas = metas()
+  assert.ok(currentMetas.includes('1 · 7 B / 40 B'))
+  assert.ok(currentMetas.includes('1 · 8 B / 50 B'))
+
+  selectFor(en.defaultTier).props.onChange({ target: { value: 'eager:full' } })
+  currentTexts = texts()
+  assert.ok(currentTexts.includes('1000 B'))
+  assert.equal(currentTexts.some(text => text.startsWith('≈ ')), false)
+  assert.ok(currentTexts.includes('2 tools · 0 hidden'))
+  currentMetas = metas()
+  assert.ok(currentMetas.includes('1 · 40 B'))
+  assert.ok(currentMetas.includes('1 · 50 B'))
+
+  betaSelect = selectFor(en.toolTierLabel + ' mcp__srv__beta')
+  betaSelect.props.onChange({ target: { value: 'eager:summary' } })
+  assert.deepEqual(plain(injected.store.draft.capabilities.items), { mcp__srv__beta: { availability: 'eager', disclosure: 'summary' } })
+  currentTexts = texts()
+  assert.ok(currentTexts.includes('≈ 181 B'))
+  assert.ok(currentTexts.includes('Built-in SDK 97 B'))
+  assert.ok(currentTexts.includes('MCP SDK 84 B'))
+  assert.ok(currentTexts.includes('2 tools · 0 hidden'))
+  assert.ok(metas().some(meta => meta.startsWith('1 · 35 B / 50 B')))
+})
+
+test('disclosure note covers summary and name-only and appears for every non-full effective tier including default', async () => {
+  const inspectCapabilities = async capabilities => {
+    const harness = createReactHarness()
+    const plugin = loadClient(harness.React)
+    const snapshot = {
+      ...SAMPLE_SNAPSHOT,
+      configHash: 'hash-note',
+      config: { prompt: { hidden: [], overrides: {}, append: [] }, capabilities },
+      tools: [{ ...SAMPLE_SNAPSHOT.tools[0], tier: 'eager:full', nameBytes: 13 }],
+      stats: { ...SAMPLE_SNAPSHOT.stats, nameOnlyToolCount: 0, nameOnlyOverheadBytes: 79 },
+    }
+    const { ctx, registrations, dictionaries } = createClientContext(async () => ({ ok: true, value: { ok: true, value: snapshot } }))
+    plugin.apply(ctx)
+    const section = registrations.find(entry => entry.options.name === 'settings.section')
+    const { rpc } = section.options.inject()
+    const en = dictionaries[0].copy.en
+    const zh = dictionaries[0].copy.zh
+    harness.render(section.component, { t: key => en[key], rpc })
+    await new Promise(resolve => setTimeout(resolve, 20))
+    return { texts: flattenNodes(harness.getTree()).filter(n => typeof n === 'string'), en, zh }
+  }
+  const full = await inspectCapabilities({ defaultAvailability: 'eager', defaultDisclosure: 'full', items: {} })
+  assert.equal(full.texts.includes(full.en.disclosureNote), false)
+  assert.ok(full.en.disclosureNote.includes('Name only lists the binding name and removes its declaration; call curate_describe first.'))
+  assert.ok(full.en.disclosureNote.includes('Summary only keeps the declaration with a one-line description.'))
+  assert.ok(full.zh.disclosureNote.includes('仅名称') && full.zh.disclosureNote.includes('仅摘要'))
+  for (const [label, item] of [
+    ['summary', { availability: 'eager', disclosure: 'summary' }],
+    ['name-only', { availability: 'eager', disclosure: 'name' }],
+    ['on-demand', { availability: 'on-demand', disclosure: 'name' }],
+    ['disabled', { availability: 'disabled', disclosure: 'name' }],
+  ]) {
+    const result = await inspectCapabilities({ defaultAvailability: 'eager', defaultDisclosure: 'full', items: { web_search: item } })
+    assert.ok(result.texts.includes(result.en.disclosureNote), label)
+  }
+  const defaultName = await inspectCapabilities({
+    defaultAvailability: 'eager',
+    defaultDisclosure: 'name',
+    items: { web_search: { availability: 'eager', disclosure: 'full' } },
+  })
+  assert.ok(defaultName.texts.includes(defaultName.en.disclosureNote))
+})
+
+test('prompt tool hints use name-only copy when every matching tool is name-only', async () => {
+  const harness = createReactHarness()
+  const plugin = loadClient(harness.React)
+  const hintSnapshot = {
+    ...SAMPLE_SNAPSHOT,
+    configHash: 'hash-hint',
+    config: {
+      prompt: { hidden: [], overrides: {}, append: [] },
+      capabilities: { defaultAvailability: 'eager', defaultDisclosure: 'name', items: {} },
+    },
+    sections: [
+      { name: 'tool:read', order: 100, bytes: 20, hidden: false, overridden: false, appended: false, locked: false },
+      { name: 'mcp:rea', order: 200, bytes: 20, hidden: false, overridden: false, appended: false, locked: false },
+      { name: 'tools:sdk', order: 5000, bytes: 2048, hidden: false, overridden: false, appended: false, locked: true },
+    ],
+    tools: [
+      { name: 'read', description: 'Read file', availability: 'eager', disclosure: 'name', tier: 'eager:name', bytes: 200, fullBytes: 200, summaryBytes: 180, nameBytes: 7, group: { id: 'builtin', kind: 'builtin', server: null, shortName: 'read' }, locked: false },
+      { name: 'mcp__rea__open', description: 'Open file', availability: 'eager', disclosure: 'name', tier: 'eager:name', bytes: 300, fullBytes: 300, summaryBytes: 280, nameBytes: 18, group: { id: 'mcp:rea', kind: 'mcp', server: 'rea', shortName: 'open' }, locked: false },
+      { name: 'mcp__rea__dump', description: 'Dump file', availability: 'eager', disclosure: 'name', tier: 'eager:name', bytes: 300, fullBytes: 300, summaryBytes: 280, nameBytes: 18, group: { id: 'mcp:rea', kind: 'mcp', server: 'rea', shortName: 'dump' }, locked: false },
+      { name: 'curate_search', description: 'Search', availability: 'eager', disclosure: 'full', tier: 'eager:full', bytes: 200, fullBytes: 200, summaryBytes: 200, nameBytes: 14, group: { id: 'curate', kind: 'curate', server: null, shortName: 'curate_search' }, locked: true },
+    ],
+    stats: { ...SAMPLE_SNAPSHOT.stats, toolCount: 4, nameOnlyToolCount: 3, nameOnlyOverheadBytes: 79 },
+  }
+  const { ctx, registrations, dictionaries } = createClientContext(async () => ({ ok: true, value: { ok: true, value: hintSnapshot } }))
+  plugin.apply(ctx)
+  const section = registrations.find(entry => entry.options.name === 'settings.section')
+  const { rpc } = section.options.inject()
+  const en = dictionaries[0].copy.en
+  const zh = dictionaries[0].copy.zh
+  assert.equal(en.toolsNameOnlyHint, 'Tools available by name only')
+  assert.equal(zh.toolsNameOnlyHint, '对应工具仅按名称可见')
+  const t = key => en[key]
+  harness.render(section.component, { t, rpc })
+  await new Promise(resolve => setTimeout(resolve, 20))
+  const promptTab = flattenNodes(harness.getTree()).find(n => n && typeof n === 'object' && n.props?.id === 'curate-tab-prompt')
+  promptTab.props.onClick()
+  const texts = flattenNodes(harness.getTree()).filter(n => typeof n === 'string')
+  assert.equal(texts.filter(text => text.includes(en.toolsNameOnlyHint)).length, 2)
+  assert.equal(texts.some(text => text.includes(en.toolsOnDemandHint)), false)
+})
+
+test('client tier mirror matches exposureOf for all five server tiers in both directions', async () => {
+  const modes = [
+    { availability: 'eager', disclosure: 'full' },
+    { availability: 'eager', disclosure: 'summary' },
+    { availability: 'eager', disclosure: 'name' },
+    { availability: 'on-demand', disclosure: 'full' },
+    { availability: 'disabled', disclosure: 'full' },
+  ]
+  for (const mode of modes) {
+    const capabilities = { defaultAvailability: mode.availability, defaultDisclosure: mode.disclosure, items: {} }
+    const tier = exposureOf(normalizePolicy(capabilities), 'web_search').tier
+    const harness = createReactHarness()
+    const plugin = loadClient(harness.React)
+    const snapshot = {
+      ...SAMPLE_SNAPSHOT,
+      configHash: 'hash-parity-' + tier,
+      config: { prompt: { hidden: [], overrides: {}, append: [] }, capabilities },
+      tools: [{ ...SAMPLE_SNAPSHOT.tools[0], tier }],
+      stats: { ...SAMPLE_SNAPSHOT.stats, nameOnlyOverheadBytes: 79 },
+    }
+    const { ctx, registrations, dictionaries } = createClientContext(async () => ({ ok: true, value: { ok: true, value: snapshot } }))
+    plugin.apply(ctx)
+    const section = registrations.find(entry => entry.options.name === 'settings.section')
+    const injected = section.options.inject()
+    const en = dictionaries[0].copy.en
+    harness.render(section.component, { t: key => en[key], ...injected })
+    await new Promise(resolve => setTimeout(resolve, 20))
+    const nodes = flattenNodes(harness.getTree())
+    const selectFor = label => nodes.find(n => n && typeof n === 'object' && n.type === 'select' && n.props?.['aria-label'] === label)
+    const defaultSelect = selectFor(en.defaultTier)
+    assert.equal(defaultSelect.props.value, tier)
+    assert.equal(selectFor(en.toolTierLabel + ' web_search').props.value, tier)
+    defaultSelect.props.onChange({ target: { value: tier } })
+    const draftCapabilities = injected.store.draft?.capabilities ?? snapshot.config.capabilities
+    assert.equal(exposureOf(normalizePolicy(draftCapabilities), 'web_search').tier, tier)
+    const after = flattenNodes(harness.getTree()).find(n => n && typeof n === 'object' && n.type === 'select' && n.props?.['aria-label'] === en.defaultTier)
+    assert.equal(after.props.value, tier)
+  }
 })

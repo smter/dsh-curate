@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { buildSnapshot, classifyToolGroup, describeSnapshot, hashConfig, isStaleSave } from '../lib/snapshot.js'
-import { normalizePolicy } from '../lib/policy.js'
+import { normalizePolicy, sdkExposureSets } from '../lib/policy.js'
 import { normalizePromptPolicy } from '../lib/prompt.js'
-import { parseSdk, renderSdk } from '../lib/sdk.js'
+import { NAME_ONLY_HEADER, nameOnlyLine, parseSdk, renderSdk } from '../lib/sdk.js'
 import { SDK_TEXT } from './fixture-sdk.js'
 
 function observationFixture() {
@@ -240,4 +240,75 @@ test('a failed prompt transform neither hides sections nor claims a steady-state
   assert.equal(snap.stats.steadyPromptBytes, snap.stats.promptBytes)
   assert.equal(snap.stats.steadySavedBytes, 0)
   assert.match(describeSnapshot(snap), /Prompt transform failed/)
+})
+
+test('snapshot measures name-only rows, the shared header, and exact fresh steady SDK bytes', () => {
+  const parsed = parseSdk(SDK_TEXT)
+  const capabilities = normalizePolicy({ items: { web_search: { availability: 'eager', disclosure: 'name' } } })
+  const snapshot = buildSnapshot({
+    config: { prompt: normalizePromptPolicy(), capabilities },
+    last: observationFixture(),
+  })
+  const read = snapshot.tools.find(tool => tool.name === 'read')
+  const webSearch = snapshot.tools.find(tool => tool.name === 'web_search')
+  assert.equal(read.tier, 'eager:full')
+  assert.equal(webSearch.tier, 'eager:name')
+  assert.equal(webSearch.availability, 'eager')
+  assert.equal(webSearch.disclosure, 'name')
+  assert.equal(webSearch.nameBytes, Buffer.byteLength(nameOnlyLine('web_search'), 'utf8'))
+  assert.equal(webSearch.nameBytes, 13)
+  assert.equal(read.nameBytes, Buffer.byteLength(nameOnlyLine('read'), 'utf8'))
+  assert.equal(snapshot.stats.summarizedToolCount, 0)
+  assert.equal(snapshot.stats.nameOnlyToolCount, 1)
+  const headerBytes = Buffer.byteLength('\n\n' + NAME_ONLY_HEADER + '\n', 'utf8')
+  assert.equal(headerBytes, 79)
+  assert.equal(snapshot.stats.nameOnlyOverheadBytes, headerBytes)
+  assert.equal(snapshot.stats.sdkOverheadBytes, 337)
+  assert.equal(snapshot.stats.steadySdkBytes, 525)
+  const sets = sdkExposureSets(parsed.entries, capabilities)
+  assert.deepEqual(sets, { hidden: [], summarized: [], nameOnly: ['web_search'] })
+  const rendered = renderSdk(parsed, sets.hidden, sets.summarized, sets.nameOnly)
+  assert.equal(Buffer.byteLength(rendered, 'utf8'), snapshot.stats.steadySdkBytes)
+  assert.equal(snapshot.stats.steadySdkBytes,
+    snapshot.stats.sdkOverheadBytes + read.fullBytes + (2 * 1 + 2) + snapshot.stats.nameOnlyOverheadBytes + webSearch.nameBytes)
+  const text = describeSnapshot(snapshot)
+  assert.match(text, /web_search  eager\/name  \(/)
+  assert.match(text, /read  eager  \(/)
+  assert.match(text, /0 summarized, 1 name-only/)
+})
+
+test('name-only steady bytes beat summary and the name-only header is reported even when unused', () => {
+  const summaryPolicy = normalizePolicy({ items: { web_search: { availability: 'eager', disclosure: 'summary' } } })
+  const summary = buildSnapshot({ config: { prompt: normalizePromptPolicy(), capabilities: summaryPolicy }, last: observationFixture() })
+  assert.equal(summary.stats.nameOnlyToolCount, 0)
+  assert.equal(summary.stats.summarizedToolCount, 1)
+  assert.equal(summary.stats.nameOnlyOverheadBytes, Buffer.byteLength('\n\n' + NAME_ONLY_HEADER + '\n', 'utf8'))
+  assert.equal(summary.tools.find(tool => tool.name === 'web_search').tier, 'eager:summary')
+  assert.match(describeSnapshot(summary), /1 summarized, 0 name-only/)
+  const namePolicy = normalizePolicy({ items: { web_search: { availability: 'eager', disclosure: 'name' } } })
+  const named = buildSnapshot({ config: { prompt: normalizePromptPolicy(), capabilities: namePolicy }, last: observationFixture() })
+  assert.ok(named.stats.steadySdkBytes < summary.stats.steadySdkBytes)
+})
+
+test('snapshot fixes bridge exposure under on-demand and disabled defaults', () => {
+  const base = observationFixture()
+  const last = {
+    ...base,
+    entries: [...base.entries, { name: 'curate_search', description: 'Search curated tools', block: '  curate_search: {};' }],
+  }
+  for (const defaultAvailability of ['on-demand', 'disabled']) {
+    const capabilities = normalizePolicy({ defaultAvailability, defaultDisclosure: 'name' })
+    const snapshot = buildSnapshot({ config: { prompt: normalizePromptPolicy(), capabilities }, last })
+    const bridge = snapshot.tools.find(tool => tool.name === 'curate_search')
+    assert.equal(bridge.locked, true)
+    assert.equal(bridge.tier, 'eager:full')
+    assert.equal(bridge.availability, 'eager')
+    assert.equal(bridge.disclosure, 'full')
+    assert.equal(bridge.group.id, 'curate')
+    assert.equal(snapshot.stats.hiddenToolCount, 2)
+    assert.equal(snapshot.stats.summarizedToolCount, 0)
+    assert.equal(snapshot.stats.nameOnlyToolCount, 0)
+    assert.equal(snapshot.stats.nameOnlyOverheadBytes, 79)
+    assert.equal(snapshot.tools.find(tool => tool.name === 'web_search').tier, defaultAvailability === 'disabled' ? 'disabled' : 'on-demand')
+  }
 })

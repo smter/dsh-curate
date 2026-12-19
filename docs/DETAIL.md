@@ -32,17 +32,17 @@ These are not tokens, do not include conversation or tool results, and are not i
 
 ### Capabilities tab
 
-- **Single-axis 4-tier control**: **Visible (full)** (`eager` + `full`), **Summary only** (`eager` + `summary`), **On demand** (`on-demand`), and **Disabled** (`disabled`).
+- **Single-axis 5-tier control**: **Visible (full)** (`eager` + `full`), **Summary only** (`eager` + `summary`), **Name only** (`eager` + `name`), **On demand** (`on-demand`), and **Disabled** (`disabled`).
 - **Source groups & batch actions**: Built-in tools, per-server **MCP · `<server>`**, and **Curate (fixed)** bridge tools; group-level and filtered batch edits.
 - **Sorting, filtering, presets**: sort by byte size or name; filter by text or status; apply quick-start presets.
-- **Semantics**: on-demand removes the SDK declaration but a known name stays callable. Disabled removes it from discovery and denies PTC program calls through `ctx.tools.guard`. DSH permissions remain the security boundary. A warning explains both; another warning appears if the Host lacks the guard. Bridge tools are fixed and exempt.
+- **Semantics**: on-demand removes the SDK declaration but a known name stays callable. Name-only removes the declaration from both TypeScript maps and lists just the name; the model calls `curate_describe` for its declaration. Summary keeps the declaration with a one-line JSDoc. Disabled removes it from discovery and denies PTC program calls through `ctx.tools.guard`. DSH permissions remain the security boundary. Warnings explain these tiers and appear if the Host lacks the guard. Bridge tools are fixed and exempt.
 - **Parse failure**: if `tools:sdk` cannot be fully accounted for, the official text is left unchanged, the tab reports the parse status, and search returns a note rather than a stale catalog.
 
 ### Prompt sections tab
 
 - **Read-only preview & inline editing**: expand observed sections, including `tools:sdk` and retired sections. **Edit text** syncs directly with the draft; **Reset** clears the override.
 - **Ordered timeline & placement presets**: official and appended sections share an `order` timeline with **Top instructions (100)**, **Before tools (4500)**, **End of prompt (9900)**, or **Custom order**.
-- **Empty folding & tool hints**: unedited `0 B` sections fold by default; `mcp:*` and `tool:*` sections show passive status hints when their tools are not eager.
+- **Empty folding & tool hints**: unedited `0 B` sections fold by default; `mcp:*` and `tool:*` sections show passive status hints when their tools are name-only, on demand, or disabled.
 - **Complete lock**: a persistent banner names the complete section, marks it locked, and disables prompt policy controls for that observation.
 
 ### Draft safety and saving
@@ -56,18 +56,18 @@ These are not tokens, do not include conversation or tool results, and are not i
 
 ## Capability disclosure
 
-The official PTC registry renders program bindings into `tools:sdk` and exposes no publicly retrievable binding reader. Curate parses the rendered section, removes declarations whose availability is `on-demand` or `disabled`, and uses the same parse for four bridge tools:
+The official PTC registry renders program bindings into `tools:sdk` and exposes no publicly retrievable binding reader. Curate parses the rendered section and omits declarations whose availability is `on-demand` or `disabled`. For `eager` bindings, disclosure `full` shows the declaration, `summary` shortens its JSDoc to one line, and `name` removes its declaration from both TypeScript maps and lists only the name in a plain block after the code fence. That block tells the model to call `curate_describe` before using the binding. The bash and read preamble examples only remain for typed declarations. The same parse serves four bridge tools:
 
-- `curate_search`: search non-disabled capabilities known to this Agent; returns names, availability and short descriptions.
+- `curate_search`: search non-disabled capabilities known to this Agent; returns names, availability, tier and short descriptions.
 - `curate_describe`: return a declaration and call form.
 - `curate_prompt`: list this Agent's effective prompt sections and active policy.
 - `curate_snapshot`: report this Agent's snapshot with steady-state byte estimates.
 
-The program calls a disclosed capability directly, for example `await tools["web_search"]({ queries: ["..."] })`.
+Name-only and on-demand entries remain in the catalog with their complete declarations, so `curate_describe` works for them. The program calls a disclosed capability directly, for example `await tools["web_search"]({ queries: ["..."] })`.
 
 ## Limits
 
-Disclosure is not authorization. On-demand bindings remain callable by name. `disabled` is enforced by the guard for PTC program calls, not by removing the runtime binding, and it does not replace DSH permissions. Native presets are not rewritten.
+Disclosure is not authorization. On-demand bindings remain callable by name. Name-only bindings keep their runtime binding, and `curate_describe` returns their declaration. `disabled` is enforced by the guard for PTC program calls, not by removing the runtime binding, and it does not replace DSH permissions. Native presets are not rewritten.
 
 Earlier system messages remain until compaction; a hidden declaration, retirement notice or previously learned tool name may stay in history. The steady-state bytes do not claim those back.
 
