@@ -491,9 +491,9 @@ test('CurateSection supports source grouping, batch tier edits, byte sorting, st
   const customNames = customOnly.filter(n => n && typeof n === 'object' && n.props?.className === 'curate-name').map(n => n.props.title)
   assert.deepEqual(customNames.sort(), ['mcp__rea__dump', 'mcp__rea__open'])
 
-  // Preset 'core-only' sets default on-demand (so the disclosure note shows) and keeps read/bash eager without auto-saving
+  // Preset 'all-on-demand' sets default on-demand (so the disclosure note shows) without auto-saving
   const presetSelect = customOnly.find(n => n && typeof n === 'object' && n.type === 'select' && n.props?.['aria-label'] === 'Quick presets')
-  presetSelect.props.onChange({ target: { value: 'core-only' } })
+  presetSelect.props.onChange({ target: { value: 'all-on-demand' } })
   const afterPreset = flattenNodes(harness.getTree())
   const defaultSelect = afterPreset.find(n => n && typeof n === 'object' && n.type === 'select' && n.props?.['aria-label'] === 'Default policy')
   assert.equal(defaultSelect.props.value, 'on-demand')

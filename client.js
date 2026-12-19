@@ -68,7 +68,6 @@ window.__ModuleLoader__.load({
       quickPresets: 'Quick presets',
       presetPlaceholder: 'Apply preset…',
       presetAllVisible: 'All visible (default)',
-      presetCoreOnly: 'Core tools visible · rest on demand',
       presetAllOnDemand: 'All on demand',
       sortBy: 'Sort',
       sortBytes: 'Size (largest)',
@@ -197,7 +196,6 @@ window.__ModuleLoader__.load({
       quickPresets: '快捷策略',
       presetPlaceholder: '套用预设…',
       presetAllVisible: '全部可见（默认）',
-      presetCoreOnly: '核心工具常驻 · 其余按需',
       presetAllOnDemand: '全部按需',
       sortBy: '排序',
       sortBytes: '按字节降序',
@@ -292,7 +290,6 @@ window.__ModuleLoader__.load({
     const clone = value => JSON.parse(JSON.stringify(value))
     const TIERS = ['eager:full', 'eager:summary', 'on-demand', 'disabled']
     const TIER_LABEL = { 'eager:full': 'tierFull', 'eager:summary': 'tierSummary', 'on-demand': 'tierOnDemand', disabled: 'tierDisabled' }
-    const CORE_BUILTIN_TOOLS = new Set(['read', 'write', 'edit', 'apply_patch', 'bash', 'glob', 'grep'])
     const PREVIEW_CHAR_LIMIT = 8000
     const PLACEMENT_PRESETS = [
       { id: 'start', order: 100, labelKey: 'placeStart' },
@@ -960,16 +957,6 @@ window.__ModuleLoader__.load({
             next.capabilities.defaultAvailability = 'on-demand'
             next.capabilities.defaultDisclosure = 'full'
             next.capabilities.items = {}
-          } else if (presetId === 'core-only') {
-            next.capabilities.defaultAvailability = 'on-demand'
-            next.capabilities.defaultDisclosure = 'full'
-            const items = {}
-            for (const tool of snapshot?.tools ?? []) {
-              if (!tool.locked && CORE_BUILTIN_TOOLS.has(tool.name)) {
-                items[tool.name] = { availability: 'eager', disclosure: 'full' }
-              }
-            }
-            next.capabilities.items = items
           }
         })
       }
@@ -1408,7 +1395,6 @@ window.__ModuleLoader__.load({
                 },
                   h('option', { value: '' }, t('presetPlaceholder')),
                   h('option', { value: 'all-visible' }, t('presetAllVisible')),
-                  h('option', { value: 'core-only' }, t('presetCoreOnly')),
                   h('option', { value: 'all-on-demand' }, t('presetAllOnDemand'))))),
             h('div', { className: 'curate-toolbar-row' },
               h('label', { className: 'curate-field', style: { flex: '1 1 200px' } }, t('filter'),
