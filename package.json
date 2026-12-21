@@ -1,15 +1,32 @@
 {
   "name": "dsh-curate",
-  "version": "0.1.0",
-  "private": true,
+  "version": "0.1.1",
   "type": "module",
   "description": "Curate the official PTC system prompt and disclose capabilities on demand for DeepSeek Harness.",
   "icon": "icon.svg",
+  "author": "smter <smterc@gmail.com>",
+  "license": "MIT",
+  "homepage": "https://github.com/smter/dsh-curate#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/smter/dsh-curate.git"
+  },
+  "bugs": {
+    "url": "https://github.com/smter/dsh-curate/issues"
+  },
+  "keywords": [
+    "deepseek",
+    "harness",
+    "dsh",
+    "dsh-plugin"
+  ],
   "exports": {
     ".": "./index.js",
     "./client": "./client.js",
     "./locale/*.json": "./locale/*.json",
-    "./icon": "./icon.svg"
+    "./icon": "./icon.svg",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./package.json": "./package.json"
   },
   "files": [
     "index.js",
@@ -17,9 +34,10 @@
     "lib",
     "cordis.patch.yml",
     "locale/*.json",
-    "docs",
+    "docs/DETAIL.md",
     "icon.svg",
-    "README.md"
+    "README.md",
+    "LICENSE"
   ],
   "engines": {
     "dsh": ">=0.3.0-alpha.1 <0.3.1",
@@ -39,7 +57,10 @@
       ]
     }
   },
-  "license": "MIT",
+  "publishConfig": {
+    "registry": "https://registry.npmjs.org/",
+    "access": "public"
+  },
   "scripts": {
     "test": "node --test"
   }

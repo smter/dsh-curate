@@ -5,6 +5,24 @@ Curate what the official PTC environment shows to the model.
 - **Prompt sections**: inspect, hide, rewrite, or append sections inside the official `system-prompt/assemble` waterfall.
 - **Capability disclosure**: keep a small SDK visible, expose selected eager tools by name only, and let the model discover declarations through `curate_search` and `curate_describe`.
 
+## Install
+
+Published to npm as [dsh-curate](https://www.npmjs.com/package/dsh-curate). Install through the app's **Plugins → Add plugin** by typing `dsh-curate`, or from the command line:
+
+```sh
+dsh plugin --profile <profile> add dsh-curate
+```
+
+The GitHub Release tarball installs without npm:
+
+```sh
+dsh plugin --profile <profile> add https://github.com/smter/dsh-curate/releases/latest/download/dsh-curate-0.1.1.tgz
+```
+
+For development, install a local checkout by absolute path: `dsh plugin --profile <profile> add /path/to/dsh-curate`.
+
+Requires DSH `>=0.3.0-alpha.1 <0.3.1` (verified on 0.3.0-rc.4).
+
 ## Configuration
 
 The settings page (**Settings → Curate**, or **设置 → 上下文精简** in Chinese) edits both blocks, previews the latest observed PTC assembly, and saves through the profile patch. The YAML below is the same configuration when edited by hand.
