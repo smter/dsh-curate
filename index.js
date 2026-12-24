@@ -20,6 +20,7 @@ export const name = 'dsh-curate'
 export const inject = ['tools', 'systemPrompt']
 
 const LAST_OBSERVATION = Symbol.for('dsh-curate.last-observation')
+const OBSERVATION_FORMAT = 'sectioned'
 const EMPTY_OBSERVATION = Object.freeze({
   at: null,
   sessionId: null,
@@ -88,7 +89,8 @@ export function apply(ctx, config) {
   const policy = normalizePolicy(config?.capabilities)
   const guardAvailable = typeof ctx.tools?.guard === 'function'
   const enforcement = guardAvailable ? 'guarded' : 'disclosure-only'
-  const observations = createObservationStore(globalThis[LAST_OBSERVATION] ?? null)
+  const cached = globalThis[LAST_OBSERVATION]
+  const observations = createObservationStore(cached?.sdkFormat === OBSERVATION_FORMAT ? cached : null)
 
   ctx.on('system-prompt/assemble', async (assembly, context, next) => {
     const restoredComplete = rawSectionsOf(assembly?.sections ?? []).find(section => section.complete === true && section.retire !== true) ?? null
@@ -157,6 +159,7 @@ export function apply(ctx, config) {
         sdkText,
         sdkBytes,
         parseStatus,
+        sdkFormat: OBSERVATION_FORMAT,
         completeSection,
         complete: restoredComplete,
         promptPolicyError,
@@ -247,7 +250,7 @@ export function apply(ctx, config) {
 
   const describeTool = toolDefinition({
     name: 'curate_describe',
-    description: 'Return the TypeScript declaration and call form for capabilities known to this agent. Use the returned name with tools["name"](arguments).',
+    description: 'Return the TypeScript declaration and call form for capabilities known to this agent. Use the returned binding to call it from the program, for example `await tools.<name>(arguments)`.',
     parameters: {
       type: 'object',
       additionalProperties: false,

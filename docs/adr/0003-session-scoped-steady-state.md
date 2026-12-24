@@ -1,6 +1,8 @@
 # 0003. Session-scoped observations, guarded disabled, and steady-state accounting
 
-Status: accepted (2026-12-19)
+Status: accepted (2026-12-19), amended by 0005 (2026-12-24)
+
+> Amended by [0005](0005-tools-sdk-sectioned-format.md): DSH 0.4 replaced the single TypeScript maps with a preamble plus one subsection per tool. `renderSdk` now regenerates per-tool subsections, contract tests use text rendered by the installed 0.4.0-alpha.1 renderer, and the observation/session scoping described here is unchanged.
 
 ## Context
 

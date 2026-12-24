@@ -5,6 +5,7 @@ import { HOST_SDK_TEXT } from './fixture-host-sdk.js'
 import { normalizeStoredConfig, hashConfig } from '../lib/snapshot.js'
 import { normalizePolicy, sdkExposureSets } from '../lib/policy.js'
 import { NAME_ONLY_HEADER, parseSdk, renderSdk } from '../lib/sdk.js'
+import { buildSdkText } from './sdk-builder.js'
 
 function sdkSection(text = HOST_SDK_TEXT) {
   return { name: 'tools:sdk', order: 5000, text }
@@ -90,7 +91,7 @@ test('an incomplete SDK leaves the official SDK unchanged, clears that session c
   await host.assemble([{ name: 'tool:web_search', order: 100, text: 'search' }, sdkSection()], { agent: a, session: a.session })
   const good = await host.tools.get('curate_search').execute({ query: 'web' }, { agent: a })
   assert.ok(good.tools.length > 0)
-  const broken = HOST_SDK_TEXT.replace('interface ToolArgsMap {\n', 'interface ToolArgsMap {\n  [computed]: string;\n')
+  const broken = HOST_SDK_TEXT.replace('tools.read_image: (args: {', 'tools.read_image (args: {')
   const result = await host.assemble([{ name: 'tool:web_search', order: 100, text: 'search' }, sdkSection(broken)], { agent: a, session: a.session })
   const webSection = result.sections.find(section => section.name === 'tool:web_search')
   assert.equal(webSection.retire, true)
@@ -142,10 +143,15 @@ test('name-only assembly strips declarations and preamble examples while describ
   assert.match(rendered, /Name-only bindings\. Call curate_describe for a declaration before using one:\n- bash\n$/)
   assert.doesNotMatch(rendered, /When no separate `bash` schema is supplied/)
   assert.doesNotMatch(rendered, /tools\.bash/)
-  assert.doesNotMatch(rendered, /^  bash:/m)
-  assert.match(rendered, /^  mcp__sample__long_tool: \{$/m)
-  assert.match(rendered, /\/\*\* An MCP fixture/)
-  assert.equal(parseSdk(rendered).complete, true)
+  assert.doesNotMatch(rendered, /Available `run_code` tool `bash`:/)
+  assert.match(rendered, /Available `run_code` tool `mcp__sample__long_tool`:/)
+  const longEntry = parsed.entries.find(entry => entry.name === 'mcp__sample__long_tool')
+  assert.ok(rendered.includes(longEntry.description.slice(0, 95) + '…'))
+  assert.equal(rendered.includes(longEntry.description), false)
+  assert.match(rendered, /\/\*\* The query\. \*\//)
+  const reparsed = parseSdk(rendered)
+  assert.equal(reparsed.complete, false)
+  assert.ok(reparsed.issues.some(issue => issue.includes('Name-only bindings')))
 
   const searchDef = host.tools.get('curate_search')
   assert.match(searchDef.description, /tier/i)
@@ -168,7 +174,8 @@ test('name-only assembly strips declarations and preamble examples while describ
   assert.match(described.text, /command: string;/)
   assert.match(described.text, /description: string;/)
   assert.match(described.text, /stdout: string;/)
-  assert.match(described.text, /tools\["bash"\]/)
+  assert.match(described.text, /await tools\.bash\(arguments\)/)
+  assert.equal(described.text.includes('tools["bash"]'), false)
 
   const prompt = await host.tools.get('curate_prompt').execute({}, { agent: a })
   assert.match(prompt.text, /SDK declarations \(3\): mcp__sample__long_tool, read_image, web_search/)
@@ -191,32 +198,11 @@ test('name-only assembly strips declarations and preamble examples while describ
 
 test('bridge declarations stay typed and fixed under on-demand and disabled defaults', async () => {
   const bridgeNames = ['curate_search', 'curate_describe', 'curate_prompt', 'curate_snapshot']
+  const sortedBridgeNames = [...bridgeNames].sort()
   const names = [...bridgeNames, 'read']
-  const bridgeSdk = [
-    '## Writing code for run_code',
-    '',
-    'Instructions for the program.',
-    '',
-    'Program-only SDK bindings:',
-    '',
-    '```ts',
-    'type JsonValue = null | boolean | number | string',
-    '',
-    'interface ToolArgsMap {',
-    ...names.flatMap(name => ['  /** ' + name + ' declaration. */', '  ' + name + ': { value: string; };']),
-    '}',
-    '',
-    'interface ToolOutputMap {',
-    ...names.map(name => '  ' + name + ': string;'),
-    '}',
-    '',
-    'type ToolName = keyof ToolOutputMap',
-    '',
-    'declare const tools: {',
-    '  [K in ToolName]: (args: ToolArgsMap[K]) => Promise<ToolOutputMap[K]>;',
-    '}',
-    '```',
-  ].join('\n')
+  const bridgeSdk = buildSdkText({
+    tools: names.map(name => ({ name, description: name + ' declaration.', args: '{ value: string; }', output: 'string' })),
+  })
   for (const defaultAvailability of ['on-demand', 'disabled']) {
     const host = createHost({ capabilities: { defaultAvailability, defaultDisclosure: 'name' } })
     const a = agentFor('bridge-' + defaultAvailability)
@@ -224,12 +210,13 @@ test('bridge declarations stay typed and fixed under on-demand and disabled defa
     const rendered = result.sections.find(section => section.name === 'tools:sdk').text
     const parsed = parseSdk(rendered)
     assert.equal(parsed.complete, true)
-    assert.deepEqual(parsed.entries.map(entry => entry.name), bridgeNames)
+    assert.deepEqual(parsed.entries.map(entry => entry.name), sortedBridgeNames)
     assert.equal(rendered.includes(NAME_ONLY_HEADER), false)
-    assert.doesNotMatch(rendered, /^  read:/m)
+    assert.doesNotMatch(rendered, /Available `run_code` tool `read`:/)
+    assert.doesNotMatch(rendered, /tools\.read:/)
     for (const name of bridgeNames) {
-      assert.match(rendered, new RegExp('^  ' + name + ': \\{ value: string; \\};$', 'm'))
-      assert.match(rendered, new RegExp('^  ' + name + ': string;$', 'm'))
+      assert.match(rendered, new RegExp('^Available `run_code` tool `' + name + '`:$', 'm'))
+      assert.match(rendered, new RegExp('^tools\\.' + name + ': \\(args: \\{ value: string; \\}\\) => Promise<string>$', 'm'))
     }
 
     const guard = host.guards[0]
@@ -252,7 +239,7 @@ test('bridge declarations stay typed and fixed under on-demand and disabled defa
     else assert.equal(readSearch.tools[0].tier, 'on-demand')
 
     const prompt = await host.tools.get('curate_prompt').execute({}, { agent: a })
-    assert.match(prompt.text, /SDK declarations \(4\): curate_search, curate_describe, curate_prompt, curate_snapshot/)
+    assert.ok(prompt.text.includes('SDK declarations (4): ' + sortedBridgeNames.join(', ')))
     assert.match(prompt.text, /Name-only in SDK \(0\): \(none\)/)
     assert.match(prompt.text, /Not eager in SDK \(1\): read/)
 
@@ -272,10 +259,11 @@ test('bridge declarations stay typed and fixed under on-demand and disabled defa
 
     const described = await host.tools.get('curate_describe').execute({ names: ['curate_search'] }, { agent: a })
     assert.match(described.text, /### curate_search/)
-    assert.match(described.text, /curate_search: \{ value: string; \};/)
-    assert.match(described.text, /tools\["curate_search"\]/)
+    assert.match(described.text, /value: string;/)
+    assert.match(described.text, /await tools\.curate_search\(arguments\)/)
   }
 })
+
 
 test('disabled is enforced for PTC program calls while on-demand, bridge, and direct calls stay untouched', async () => {
   const host = createHost({ capabilities: { items: { bash: { availability: 'disabled' }, web_search: { availability: 'on-demand' } } } })
@@ -343,4 +331,56 @@ test('a downstream rewrite of a complete section cannot replace the captured hos
   const preview = await host.rpc.invoke('section', { name: complete.name })
   assert.equal(preview.ok, true)
   assert.equal(preview.value.text, complete.text)
+})
+
+test('the settings page keeps a current-format PTC cache across reload and ignores a legacy one', async () => {
+  const key = Symbol.for('dsh-curate.last-observation')
+  const previous = globalThis[key]
+  try {
+    delete globalThis[key]
+    const first = createHost()
+    const a = agentFor('cached-session')
+    await first.assemble([sdkSection()], { agent: a, session: a.session })
+    assert.equal(globalThis[key]?.sdkFormat, 'sectioned')
+
+    const reloaded = createHost()
+    const snapshot = await reloaded.rpc.invoke('snapshot')
+    assert.notEqual(snapshot.value.observedAt, null)
+    assert.equal(snapshot.value.source.sessionId, 'cached-session')
+    assert.ok(snapshot.value.tools.some(tool => tool.name === 'bash'))
+
+    globalThis[key] = {
+      at: 1,
+      sessionId: 'legacy-session',
+      sections: [{ name: 'tools:sdk', order: 5000, text: 'legacy sdk' }],
+      entries: [{ name: 'read', description: 'old', block: '  read: {};', outputLine: '  read: string;' }],
+      sdkText: 'legacy sdk',
+      sdkBytes: 10,
+      parseStatus: 'ok',
+      completeSection: null,
+      ptc: true,
+    }
+    const legacy = createHost()
+    const legacySnapshot = await legacy.rpc.invoke('snapshot')
+    assert.equal(legacySnapshot.value.observedAt, null)
+    assert.deepEqual(legacySnapshot.value.tools, [])
+    assert.equal(legacySnapshot.value.parseStatus, 'unobserved')
+  } finally {
+    if (previous === undefined) delete globalThis[key]
+    else globalThis[key] = previous
+  }
+})
+
+test('snapshot RPC reports render-failed instead of failing when preamble examples cannot be rewritten', async () => {
+  const altered = HOST_SDK_TEXT.replace('When no separate `bash` schema is supplied', 'When no separate `bash` schema is provided')
+  const host = createHost()
+  const a = agentFor('render-failed-snapshot')
+  await host.assemble([sdkSection(altered)], { agent: a, session: a.session })
+  const snapshot = await host.rpc.invoke('snapshot')
+  assert.equal(snapshot.ok, true)
+  assert.equal(snapshot.value.parseStatus, 'render-failed')
+  assert.equal(snapshot.value.stats.steadySdkBytes, snapshot.value.stats.sdkBytes)
+  assert.equal(snapshot.value.stats.sdkSavedBytes, 0)
+  const tool = await host.tools.get('curate_snapshot').execute({}, { agent: a })
+  assert.match(tool.text, /render-failed/)
 })

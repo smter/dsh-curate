@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import vm from 'node:vm'
 import { exposureOf, normalizePolicy } from '../lib/policy.js'
+import { RPC_REMOTE } from '../lib/rpc.js'
 
 function createReactHarness() {
   let states = []
@@ -116,18 +117,21 @@ function createClientContext(invoke) {
   let mountCount = 0
   let injectCalls = 0
   const services = new Map()
+  const mounted = []
+  const getKeys = []
   const remote = {
-    async $mount() {
+    async $mount(contribution) {
       mountCount += 1
+      mounted.push(contribution)
       const ns = { invoke }
-      services.set('remote.curateRpc', ns)
+      services.set('remote:curateRpc', ns)
       remote.curateRpc = ns
-      return async () => { services.delete('remote.curateRpc'); delete remote.curateRpc }
+      return async () => { services.delete('remote:curateRpc'); delete remote.curateRpc }
     },
   }
   const ctx = {
     remote,
-    get: key => services.get(key),
+    get: key => { getKeys.push(key); return services.get(key) },
     inject: (_deps, fn) => { injectCalls += 1; fn(ctx) },
     locale: {
       bind: () => key => dictionaries[0]?.copy?.en?.[key] ?? key,
@@ -142,7 +146,7 @@ function createClientContext(invoke) {
     },
     effect: fn => { fn(); return () => {} },
   }
-  return { ctx, registrations, dictionaries, stats: () => ({ mountCount, injectCalls }) }
+  return { ctx, registrations, dictionaries, mounted, getKeys, stats: () => ({ mountCount, injectCalls }) }
 }
 
 const SAMPLE_SNAPSHOT = {
@@ -209,7 +213,7 @@ test('the client module registers one Curate settings page without shadowing loc
 
 test('rpc unwraps the Typert gateway RemoteResult envelope for success, business errors, and transient retries', async () => {
   let calls = 0
-  const { ctx, registrations, stats } = createClientContext(async (operation, payload) => {
+  const { ctx, registrations, stats, getKeys } = createClientContext(async (operation, payload) => {
     calls += 1
     if (operation === 'snapshot' && calls === 1) {
       return { ok: false, error: { code: 'gateway/service-unavailable', message: 'restarting' } }
@@ -233,6 +237,7 @@ test('rpc unwraps the Typert gateway RemoteResult envelope for success, business
   assert.equal(calls, 2)
   assert.equal(stats().mountCount, 1)
   assert.equal(stats().injectCalls, 0)
+  assert.deepEqual([...new Set(getKeys)], ['remote:curateRpc'])
 
   const conflict = await rpc('save', { config: SAMPLE_SNAPSHOT.config, expectedConfigHash: 'old' })
   assert.equal(conflict.ok, false)
@@ -242,6 +247,19 @@ test('rpc unwraps the Typert gateway RemoteResult envelope for success, business
   const sec = await rpc('section', { name: 'harness:identity' })
   assert.equal(sec.ok, true)
   assert.equal(sec.value.text, 'raw text')
+})
+
+test('the client mounts the same Remote descriptor as the Host publishes and resolves the colon service key', async () => {
+  const { ctx, registrations, mounted, getKeys } = createClientContext(async () => ({ ok: true, value: { ok: true, value: SAMPLE_SNAPSHOT } }))
+  const plugin = loadClient()
+  plugin.apply(ctx)
+  const { rpc } = registrations.find(entry => entry.options.name === 'settings.section').options.inject()
+  const result = await rpc('snapshot')
+  assert.equal(result.ok, true)
+  assert.equal(mounted.length, 1)
+  assert.deepEqual(JSON.parse(JSON.stringify(mounted[0])), JSON.parse(JSON.stringify(RPC_REMOTE)))
+  assert.ok(getKeys.includes('remote:curateRpc'))
+  assert.equal(getKeys.includes('remote.curateRpc'), false)
 })
 
 test('CurateSection loads gateway-wrapped snapshot, translates on-demand, avoids duplicate units, and handles empty order', async () => {
@@ -1119,9 +1137,9 @@ test('draft budget adds nameBytes and one shared header with exact typed newline
   betaSelect.props.onChange({ target: { value: 'eager:name' } })
   assert.deepEqual(plain(injected.store.draft.capabilities.items), { mcp__srv__beta: { availability: 'eager', disclosure: 'name' } })
   let currentTexts = texts()
-  assert.ok(currentTexts.includes('≈ 231 B'))
-  assert.ok(currentTexts.includes('smaller 769 B (77%)'))
-  assert.ok(currentTexts.includes('Built-in SDK 193 B'))
+  assert.ok(currentTexts.includes('≈ 229 B'))
+  assert.ok(currentTexts.includes('smaller 771 B (77%)'))
+  assert.ok(currentTexts.includes('Built-in SDK 191 B'))
   assert.ok(currentTexts.includes('MCP SDK 38 B'))
   assert.ok(currentTexts.includes('2 tools · 0 hidden · 1 name only'))
   let currentMetas = metas()
@@ -1155,8 +1173,8 @@ test('draft budget adds nameBytes and one shared header with exact typed newline
   betaSelect.props.onChange({ target: { value: 'eager:summary' } })
   assert.deepEqual(plain(injected.store.draft.capabilities.items), { mcp__srv__beta: { availability: 'eager', disclosure: 'summary' } })
   currentTexts = texts()
-  assert.ok(currentTexts.includes('≈ 181 B'))
-  assert.ok(currentTexts.includes('Built-in SDK 97 B'))
+  assert.ok(currentTexts.includes('≈ 179 B'))
+  assert.ok(currentTexts.includes('Built-in SDK 95 B'))
   assert.ok(currentTexts.includes('MCP SDK 84 B'))
   assert.ok(currentTexts.includes('2 tools · 0 hidden'))
   assert.ok(metas().some(meta => meta.startsWith('1 · 35 B / 50 B')))

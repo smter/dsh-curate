@@ -1,6 +1,8 @@
 # Disclose by Rendering
 
-Status: accepted (2026-12-12), amended by 0003 and 0004 (2026-12-19)
+Status: accepted (2026-12-12), amended by 0003 and 0004 (2026-12-19), 0005 (2026-12-24)
+
+> Amended by [0005](0005-tools-sdk-sectioned-format.md): DSH 0.4 renders one subsection per tool with a `tools.<name>` signature, and the direct call form follows that binding (`tools.<name>` or `tools["my-tool"]`) instead of always using `tools["name"]`.
 
 ## Context
 

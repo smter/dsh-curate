@@ -21,7 +21,7 @@ dsh plugin --profile <profile> add https://github.com/smter/dsh-curate/releases/
 
 For development, install a local checkout by absolute path: `dsh plugin --profile <profile> add /path/to/dsh-curate`.
 
-Requires DSH `>=0.3.0-alpha.1 <0.3.1` (verified on 0.3.0-rc.4).
+Requires DSH `^0.4.0-alpha.1` (verified on 0.4.0-alpha.1).
 
 ## Configuration
 
@@ -57,8 +57,10 @@ Availability:
 Disclosure applies to eager capabilities:
 
 - `full`: show the complete binding declaration.
-- `summary`: keep the declaration and truncate its JSDoc to one line of at most 96 characters. Short one-line descriptions have nothing left to trim.
-- `name`: omit the binding from both TypeScript maps and list only its name in a plain block after the SDK code fence. The model calls `curate_describe` for the declaration before using the binding. One fixed header is shared by every name.
+- `summary`: keep the tool subsection and truncate its description paragraph to one line of at most 96 characters. Short one-line descriptions have nothing left to trim.
+- `name`: omit the tool subsection from the SDK and list only its name in a plain block after the SDK code fence. The model calls `curate_describe` for the declaration before using the binding. One fixed header is shared by every name.
+
+DSH 0.4 renders `tools:sdk` as a shared preamble code block (`JsonValue`, `Image`, `inspect`, `ToolCallError`) followed by one subsection per tool: ``Available `run_code` tool `<name>`:`` with a one-line description and a `tools.<name>: (args: ...) => Promise<...>` signature. Non-identifier names use `tools["my-tool"]`, and `curate_describe` returns the same binding form.
 
 `defaultDisclosure` sets the default and per-item `disclosure` overrides it. On-demand and disabled capabilities ignore disclosure.
 
@@ -87,7 +89,7 @@ While editing, the page shows an estimate based on the last observed text. A `co
 - **Draft safety**: in-memory draft preservation across Settings navigation and modal reopens, drift detection when the saved profile changes, inline confirmations instead of browser dialogs, and post-save confirmation while the plugin restarts.
 - **Failure visibility**: an SDK shape the parser cannot fully account for is left unchanged and reported with its parse status; other prompt policy still applies.
 
-`curate_snapshot` and `curate_prompt` report the calling Agent's observation. `curate_search` lists names, availability, tier and short descriptions; `curate_describe` returns full declarations and call forms for any discoverable capability, including name-only ones. Changes stay local until **Save**, which writes the profile patch and restarts the plugin; the next request observes the new policy.
+`curate_snapshot` and `curate_prompt` report the calling Agent's observation. `curate_search` lists names, availability, tier and short descriptions; `curate_describe` returns full declarations and the matching `tools.<name>` or `tools["..."]` call form for any discoverable capability, including name-only ones. Changes stay local until **Save**, which writes the profile patch and restarts the plugin; the next request observes the new policy.
 
 ## Saving
 
@@ -101,4 +103,4 @@ Earlier system messages stay in an existing session until compaction, so a hidde
 
 A `complete` prompt section replaces the assembly after the waterfall runs, so this plugin cannot hide, override, or extend it. The page detects the section from the waterfall input and shows the lock.
 
-The parser depends on the official renderer's text shape. It only applies a render when it can account for every entry and removes the renderer's conditional bash/read preamble examples when those bindings are not visible. An unknown or partial shape is reported and left byte-identical.
+The parser depends on the official renderer's text shape. It only applies a render when it can account for every preamble declaration and every per-tool subsection, and removes the renderer's conditional bash example and fixed read example when those bindings are not visible. An unknown, legacy or partial shape is reported and left byte-identical.

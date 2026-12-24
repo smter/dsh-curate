@@ -470,7 +470,9 @@ window.__ModuleLoader__.load({
           const overhead = Number.isFinite(stats.sdkOverheadBytes) ? stats.sdkOverheadBytes : 0
           const entryEstimate = builtinWeights + mcpWeights
           const nameOnlyOverhead = Number.isFinite(stats.nameOnlyOverheadBytes) ? stats.nameOnlyOverheadBytes : 0
-          const typedNewlines = typedCount > 0 ? typedCount * 2 + 2 : 0
+          // 0.4 puts one blank line between the preamble and the first section and
+          // between each pair of sections, so typed sections cost typedCount separators.
+          const typedNewlines = typedCount * 2
           const nameOnlyHeader = nameOnlyTools > 0 ? nameOnlyOverhead : 0
           const nextEstimate = overhead + entryEstimate + typedNewlines + nameOnlyHeader
           steadySdkBytes = Math.min(rawSdk, Math.max(0, nextEstimate))
@@ -568,7 +570,7 @@ window.__ModuleLoader__.load({
         return mounting
       }
       function resolveService() {
-        const service = ctx.get?.('remote.' + RPC_SERVICE) ?? ctx.remote?.[RPC_SERVICE]
+        const service = ctx.get?.('remote:' + RPC_SERVICE) ?? ctx.remote?.[RPC_SERVICE]
         if (service === undefined || typeof service.invoke !== 'function') return undefined
         return service
       }
