@@ -16,7 +16,7 @@ dsh plugin --profile <profile> add dsh-curate
 The GitHub Release tarball installs without npm:
 
 ```sh
-dsh plugin --profile <profile> add https://github.com/smter/dsh-curate/releases/latest/download/dsh-curate-0.1.1.tgz
+dsh plugin --profile <profile> add https://github.com/smter/dsh-curate/releases/latest/download/dsh-curate-0.2.0.tgz
 ```
 
 For development, install a local checkout by absolute path: `dsh plugin --profile <profile> add /path/to/dsh-curate`.

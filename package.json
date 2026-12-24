@@ -1,6 +1,6 @@
 {
   "name": "dsh-curate",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "type": "module",
   "description": "Curate the official PTC system prompt and disclose capabilities on demand for DeepSeek Harness.",
   "icon": "icon.svg",
